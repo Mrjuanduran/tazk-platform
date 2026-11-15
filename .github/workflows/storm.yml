@@ -1,0 +1,20 @@
+name: Storm refresh
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Call the TAZK API
+        env:
+          API_URL: ${{ secrets.API_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          curl -fsS -X POST "$API_URL/internal/storm/refresh" \
+            -H "X-Cron-Secret: $CRON_SECRET" \
+            --retry 3 --retry-delay 20 --max-time 90
