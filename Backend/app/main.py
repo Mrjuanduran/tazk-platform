@@ -36,10 +36,9 @@ db = create_client(
 
 app = FastAPI(
     title="TAZK API",
-    version="1.0.0",
+    version="1.1.0",
     description="Central API for TAZK Customer, Crew and Admin"
 )
-
 
 origins = os.getenv(
     "TAZK_ALLOWED_ORIGINS",
@@ -313,7 +312,9 @@ def list_requests(user=Depends(get_user)):
 
     role = user["role"]
 
+    # ADMIN: All requests
     if role == "admin":
+
         result = (
             db.table("service_requests")
             .select("*")
@@ -323,7 +324,9 @@ def list_requests(user=Depends(get_user)):
 
         return result.data
 
+    # CUSTOMER: Only own requests
     if role == "customer":
+
         result = (
             db.table("service_requests")
             .select("*")
@@ -334,7 +337,16 @@ def list_requests(user=Depends(get_user)):
 
         return result.data
 
+    # CREW: All available jobs + own assigned jobs
     if role == "crew":
+
+        available = (
+            db.table("service_requests")
+            .select("*")
+            .in_("status", ["pending", "confirmed"])
+            .order("created_at", desc=False)
+            .execute()
+        )
 
         assignments = (
             db.table("job_assignments")
@@ -343,23 +355,37 @@ def list_requests(user=Depends(get_user)):
             .execute()
         )
 
-        ids = [
+        assigned_ids = [
             item["request_id"]
-            for item in assignments.data
+            for item in (assignments.data or [])
         ]
 
-        if not ids:
-            return []
+        assigned_requests = []
 
-        result = (
-            db.table("service_requests")
-            .select("*")
-            .in_("id", ids)
-            .order("created_at", desc=True)
-            .execute()
+        if assigned_ids:
+            assigned_result = (
+                db.table("service_requests")
+                .select("*")
+                .in_("id", assigned_ids)
+                .order("created_at", desc=False)
+                .execute()
+            )
+
+            assigned_requests = assigned_result.data or []
+
+        # Combine without duplicates
+        requests_by_id = {}
+
+        for item in available.data or []:
+            requests_by_id[item["id"]] = item
+
+        for item in assigned_requests:
+            requests_by_id[item["id"]] = item
+
+        return sorted(
+            requests_by_id.values(),
+            key=lambda item: item.get("created_at") or ""
         )
-
-        return result.data
 
     raise HTTPException(
         status_code=403,
@@ -368,7 +394,53 @@ def list_requests(user=Depends(get_user)):
 
 
 # --------------------------------------------------
-# ASSIGN REQUEST TO CREW
+# AUTOMATIC CREW CLAIM
+# --------------------------------------------------
+
+@app.post("/requests/{request_id}/claim")
+def claim_request(
+    request_id: str,
+    user=Depends(get_user)
+):
+
+    require_role(user, ["crew"])
+
+    try:
+        result = db.rpc(
+            "claim_service_request",
+            {
+                "p_request_id": request_id,
+                "p_crew_user_id": user["id"]
+            }
+        ).execute()
+
+        data = result.data
+
+        if isinstance(data, dict) and not data.get("claimed"):
+            raise HTTPException(
+                status_code=409,
+                detail="This job is no longer available"
+            )
+
+        return data
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        print(
+            f"TAZK_CLAIM_REQUEST_ERROR: {type(e).__name__}: {repr(e)}",
+            flush=True
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail="Could not claim service request"
+        )
+
+
+# --------------------------------------------------
+# ADMIN MANUAL ASSIGNMENT
 # --------------------------------------------------
 
 @app.post("/requests/{request_id}/assign")
@@ -380,35 +452,35 @@ def assign_request(
 
     require_role(user, ["admin"])
 
-    crew = (
-        db.table("profiles")
-        .select("id,role")
-        .eq("id", body.crew_user_id)
-        .single()
-        .execute()
-    )
-
-    if crew.data["role"] != "crew":
-        raise HTTPException(
-            status_code=400,
-            detail="User is not an active Crew member"
-        )
-
-    request = (
-        db.table("service_requests")
-        .select("id,status")
-        .eq("id", request_id)
-        .single()
-        .execute()
-    )
-
-    if request.data["status"] not in ["pending", "confirmed"]:
-        raise HTTPException(
-            status_code=409,
-            detail="Request cannot be assigned"
-        )
-
     try:
+        crew = (
+            db.table("profiles")
+            .select("id,role")
+            .eq("id", body.crew_user_id)
+            .single()
+            .execute()
+        )
+
+        if crew.data["role"] != "crew":
+            raise HTTPException(
+                status_code=400,
+                detail="User is not an active Crew member"
+            )
+
+        request = (
+            db.table("service_requests")
+            .select("id,status")
+            .eq("id", request_id)
+            .single()
+            .execute()
+        )
+
+        if request.data["status"] not in ["pending", "confirmed"]:
+            raise HTTPException(
+                status_code=409,
+                detail="Request cannot be assigned"
+            )
+
         db.table("job_assignments").insert({
             "request_id": request_id,
             "crew_user_id": body.crew_user_id
@@ -422,6 +494,9 @@ def assign_request(
             "status": "assigned",
             "request_id": request_id
         }
+
+    except HTTPException:
+        raise
 
     except Exception as e:
         print(
