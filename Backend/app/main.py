@@ -1,5 +1,6 @@
 import hmac
 import os
+import traceback
 import time
 from datetime import datetime, timedelta
 from typing import Any, Optional
@@ -7,6 +8,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from supabase import create_client
@@ -34,6 +36,18 @@ app = FastAPI(
     version="1.2.0",
     description="Central API for TAZK Customer, Crew and Admin",
 )
+
+@app.middleware("http")
+async def catch_errors(request: Request, call_next):
+    """Any crash becomes a JSON 500 that still carries the CORS headers (added by the middleware wrapped around this one),
+    so the browser shows the real message instead of a vague network error. The traceback goes to the Render logs."""
+    try:
+        return await call_next(request)
+    except Exception as e:
+        print(f"TAZK_UNHANDLED {request.method} {request.url.path}: {type(e).__name__}: {e}", flush=True)
+        traceback.print_exc()
+        return JSONResponse(status_code=500, content={"detail": f"Server error ({type(e).__name__})"})
+
 
 origins = os.getenv("TAZK_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:8000").split(",")
 
@@ -236,7 +250,7 @@ def read_config(user=Depends(get_user)):
 
 @app.get("/storm")
 def storm(user=Depends(get_user)):
-    return pr.storm_ctx(get_config())
+    return safe_storm(get_config())
 
 
 # --------------------------------------------------
@@ -270,6 +284,14 @@ def find_pass(customer_id, slug, level, storm_key):
     """An active pass that can cover this storm (right level, under the cap, storm not used yet)."""
     if slug != "snow":
         return None
+    try:
+        return _find_pass(customer_id, level, storm_key)
+    except Exception as e:   # a pass lookup problem must never block a normal booking
+        print(f"TAZK_PASS_LOOKUP_ERROR: {type(e).__name__}: {e}", flush=True)
+        return None
+
+
+def _find_pass(customer_id, level, storm_key):
     r = db.table("season_passes").select("*").eq("customer_id", customer_id).eq("status", "active").eq("season", SEASON).execute()
     for p in r.data or []:
         cfg_p = get_config()["pass"][p["type"]]
@@ -288,9 +310,20 @@ def find_pass(customer_id, slug, level, storm_key):
 # --------------------------------------------------
 
 
+NO_STORM = {"active": False, "phase": "none", "inches": 0.0, "hours_to": None, "tier": None, "mult": 1.0, "key": None, "forecast_ok": False}
+
+
+def safe_storm(cfg):
+    try:
+        return pr.storm_ctx(cfg)
+    except Exception as e:   # if the forecast breaks we price at the base rate, like when there is no snow
+        print(f"TAZK_STORM_ERROR: {type(e).__name__}: {e}", flush=True)
+        return dict(NO_STORM)
+
+
 def build_quote(user, body_slug, base, level, when_mode, options, use_pass):
     cfg = get_config()
-    ctx = pr.storm_ctx(cfg) if body_slug == "snow" else {"active": False, "phase": "none", "inches": 0, "tier": None, "mult": 1.0, "key": None}
+    ctx = safe_storm(cfg) if body_slug == "snow" else dict(NO_STORM)
     pass_row = None
     if use_pass and body_slug == "snow" and user["role"] == "customer":
         pass_row = find_pass(user["id"], body_slug, level or "standard", ctx.get("key"))
