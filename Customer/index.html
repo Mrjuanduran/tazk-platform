@@ -1,0 +1,1339 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TAZK">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0B0B'/%3E%3Crect x='20' y='20' width='24' height='24' rx='6' fill='%23C8F23A'/%3E%3C/svg%3E">
+<title>TAZK</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout concept: one phone-width column for customer and provider, a wide board for admin. Lime is only ever a fill behind black text. */
+:root{
+  --bg:#FFFFFF; --surface:#F4F4F1; --ink:#0B0B0B; --muted:#5C5C57; --line:#E3E3DE;
+  --lime:#C8F23A; --on-lime:#0B0B0B; --lime-text:#455A00;
+  --btn-bg:#0B0B0B; --btn-fg:#FFFFFF; --btn-accent:#C8F23A;
+  --inv-bg:#0B0B0B; --inv-fg:#FFFFFF; --inv-muted:#B9B9B2;
+  --good:#17803D; --warn:#A64B00; --crit:#B3261E;
+  --map-bg:#ECECE7; --map-road:#FFFFFF; --map-park:#DCE7D0;
+  --f-head:'Space Grotesk','Inter',system-ui,sans-serif; --f-body:'Inter',system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0B0B0B; --surface:#1A1A18; --ink:#F5F5F2; --muted:#A8A8A2; --line:#2C2C29;
+  --lime-text:#C8F23A; --btn-bg:#C8F23A; --btn-fg:#0B0B0B; --btn-accent:#0B0B0B;
+  --inv-bg:#1F1F1C; --inv-fg:#F5F5F2; --inv-muted:#A8A8A2;
+  --good:#5BD184; --warn:#F5B14C; --crit:#FF8A80;
+  --map-bg:#1A1A18; --map-road:#2C2C29; --map-park:#1F2A1B; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0B0B0B; --surface:#1A1A18; --ink:#F5F5F2; --muted:#A8A8A2; --line:#2C2C29;
+  --lime-text:#C8F23A; --btn-bg:#C8F23A; --btn-fg:#0B0B0B; --btn-accent:#0B0B0B;
+  --inv-bg:#1F1F1C; --inv-fg:#F5F5F2; --inv-muted:#A8A8A2;
+  --good:#5BD184; --warn:#F5B14C; --crit:#FF8A80;
+  --map-bg:#1A1A18; --map-road:#2C2C29; --map-park:#1F2A1B; color-scheme:dark}
+
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--bg)}
+h1,h2,h3{font-family:var(--f-head);margin:0;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:32px;line-height:1.05;font-weight:700}
+h2{font-size:18px;font-weight:700}
+h3{font-size:16px;font-weight:700}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.muted{color:var(--muted)} .sm{font-size:13px} .b{font-weight:700}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.wrap{flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:12px}
+.num{font-variant-numeric:tabular-nums}
+
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);margin-inline:-16px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.top-in{max-width:1100px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-family:var(--f-head);font-weight:700;font-size:24px;letter-spacing:-.03em;display:flex;align-items:center;gap:8px}
+.brand i{width:12px;height:12px;border-radius:50%;background:var(--lime);display:inline-block;box-shadow:0 0 0 2px var(--ink)}
+.seg{display:flex;background:var(--surface);border-radius:12px;padding:4px;gap:2px}
+.seg button{border:0;background:transparent;min-height:40px;padding:0 14px;border-radius:9px;font-weight:600;font-size:14px;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+
+main{max-width:460px;margin:0 auto;padding-block:20px 120px;display:flex;flex-direction:column;gap:18px}
+main.admin{max-width:1100px}
+
+.card{background:var(--surface);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card.line{background:transparent;border:1px solid var(--line)}
+.card.inv{background:var(--inv-bg);color:var(--inv-fg)}
+.card.inv .muted{color:var(--inv-muted)}
+.ask{display:flex;flex-direction:column;gap:10px}
+textarea,input[type=text],input[type=date],input[type=number],select{width:100%;background:var(--surface);border:1px solid transparent;border-radius:14px;padding:13px 14px;min-height:48px}
+textarea{resize:none}
+textarea:focus,input:focus,select:focus{border-color:var(--ink);outline:none}
+.lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+
+.btn{min-height:52px;border:0;border-radius:14px;background:var(--btn-bg);color:var(--btn-fg);font-weight:700;font-size:16px;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%}
+.btn.sm2{min-height:44px;font-size:14px;width:auto}
+.btn.ghost{background:var(--surface);color:var(--ink)}
+.btn.lime{background:var(--lime);color:var(--on-lime)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:var(--bg);font-weight:600;font-size:14px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip.ex{font-size:13px;color:var(--muted)}
+
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tile{border:0;text-align:left;background:var(--surface);border-radius:16px;padding:14px;min-height:104px;display:flex;flex-direction:column;justify-content:space-between;gap:10px}
+.tile.dark{background:var(--inv-bg);color:var(--inv-fg)}
+.tile.dark svg{color:var(--lime)}
+.tile b{font-size:15px;line-height:1.2}
+.tile span.sm{color:var(--muted)} .tile.dark span.sm{color:var(--inv-muted)}
+.ico{width:40px;height:40px;border-radius:12px;background:var(--lime);color:var(--on-lime);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.x{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:transparent;display:inline-flex;align-items:center;justify-content:center}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:5px 10px;border-radius:12px;background:var(--lime);color:var(--on-lime);white-space:nowrap}
+.pill.n{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.pill.ok{background:var(--surface);color:var(--good)}
+.pill.bad{background:var(--surface);color:var(--crit)}
+.dotlive{width:8px;height:8px;border-radius:50%;background:currentColor;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dotlive{animation:none}}
+
+.addon{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:48px;border-radius:12px;background:var(--bg);padding:6px 6px 6px 14px}
+.tog{min-width:44px;min-height:36px;border-radius:18px;border:2px solid var(--line);background:transparent;display:inline-flex;align-items:center;justify-content:center;font-weight:700;padding:0 10px}
+.tog.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stepper-q{display:flex;align-items:center;gap:4px}
+.stepper-q button{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:transparent;display:inline-flex;align-items:center;justify-content:center}
+.drop{min-height:84px;border:2px dashed var(--line);border-radius:14px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;cursor:pointer}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}
+.thumbs img{width:72px;height:72px;object-fit:cover;border-radius:12px}
+.err{color:var(--crit);font-weight:600;font-size:14px}
+
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--bg);border-top:1px solid var(--line);
+  padding:12px max(16px,env(safe-area-inset-left,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+.bar-in{max-width:460px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.tabs{display:flex;max-width:460px;margin:0 auto}
+.tabs button{flex:1;border:0;background:transparent;min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--muted)}
+.tabs button[aria-current=page]{color:var(--ink);font-weight:700}
+.tabs button[aria-current=page] svg{stroke-width:2.6}
+
+.steps{display:flex;flex-direction:column}
+.step{display:flex;align-items:center;gap:12px;min-height:34px;font-size:14px;font-weight:600;color:var(--muted)}
+.step i{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.step.done{color:var(--ink)} .step.done i{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.step.cur{color:var(--ink);font-weight:700} .step.cur i{background:var(--lime);border-color:var(--ink)}
+.map{width:100%;height:auto;border-radius:16px;display:block}
+.stars{display:flex;gap:4px}
+.stars button{width:48px;height:48px;border-radius:50%;border:0;background:var(--bg);color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
+.stars button.on{background:var(--lime);color:var(--on-lime)}
+.stars button.on svg{fill:currentColor}
+.avatar{width:46px;height:46px;border-radius:50%;background:var(--inv-bg);color:var(--lime);display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+:root:not([data-theme="dark"]) .avatar{color:#C8F23A}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{background:var(--surface);border-radius:16px;padding:16px}
+.kpi .v{font-family:var(--f-head);font-size:30px;font-weight:700;letter-spacing:-.02em;margin-top:4px}
+.kpi.inv{background:var(--inv-bg);color:var(--inv-fg)} .kpi.inv .lab{color:var(--inv-muted)} .kpi.inv .v{color:var(--lime)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px}
+.bars{display:flex;flex-direction:column;gap:12px}
+.bar-t{height:12px;border-radius:6px;background:var(--bg)}
+.bar-f{height:12px;border-radius:6px;background:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:14px}
+th{text-align:left;font-size:12px;color:var(--muted);font-weight:700;padding:8px 10px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:10px 10px 10px 0;border-bottom:1px solid var(--line);vertical-align:middle}
+td select,td input{min-height:40px;padding:6px 10px;border-radius:10px;background:var(--bg)}
+td input[type=number]{width:96px}
+.insight{background:var(--lime);color:var(--on-lime);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:10px}
+.insight .pill{background:#0B0B0B;color:#C8F23A;align-self:flex-start}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;z-index:40;max-width:90vw}
+
+.loc{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:var(--muted);min-height:44px}
+.grid .tile:last-child:nth-child(odd){grid-column:1/-1;min-height:84px}
+.snowhero{position:relative;overflow:hidden;border-radius:22px;background:var(--inv-bg);color:var(--inv-fg);box-shadow:0 0 0 2px var(--lime)}
+.snowhero::before{content:"";position:absolute;inset:0;background:radial-gradient(120% 80% at 85% 0%,rgba(200,242,58,.20),transparent 60%)}
+.flakes{position:absolute;inset:0;pointer-events:none}
+.flakes span{position:absolute;top:-12px;border-radius:50%;background:#fff;animation:fall linear infinite}
+@keyframes fall{0%{transform:translate(0,0)}50%{transform:translate(14px,150px)}100%{transform:translate(-6px,320px)}}
+.snow-in{position:relative;padding:18px;display:flex;flex-direction:column;gap:12px}
+.snow-row{display:flex;align-items:center;gap:12px}
+.snow-ico{width:52px;height:52px;border-radius:16px;background:var(--lime);color:var(--on-lime);display:inline-flex;align-items:center;justify-content:center;flex:none;animation:spin 14s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sh{font-size:30px;line-height:1}
+.snow-sub{color:var(--inv-muted);font-size:14px;max-width:34ch}
+.snow-links{display:flex;gap:8px}
+.linkbtn{flex:1;min-height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.28);background:transparent;color:var(--inv-fg);font-weight:600;font-size:14px}
+@media (prefers-reduced-motion:reduce){.flakes span{animation:none;top:calc(var(--y)*1%)}.snow-ico{animation:none}}
+.bang{display:inline-flex;align-items:center;justify-content:center;background:var(--lime);color:#0B0B0B;border-radius:7px;padding:0 7px;margin-left:3px;line-height:1.25}
+.tagline{font-size:14px;color:var(--muted)}.tagline b{color:var(--ink);font-family:var(--f-head)}
+
+img.avatar{object-fit:cover;display:block}
+.avatar.sm{width:40px;height:40px;font-size:14px}
+.avatar.lg{width:84px;height:84px;font-size:28px}
+.pay{display:flex;align-items:center;gap:12px;width:100%;min-height:68px;border:1px solid var(--line);background:var(--bg);border-radius:16px;padding:10px 12px;text-align:left}
+.pay.on{box-shadow:0 0 0 2px var(--ink);border-color:transparent}
+.pay .rad{margin-left:auto;width:22px;height:22px;border-radius:50%;border:2px solid var(--line);flex:none;box-sizing:border-box}
+.pay.on .rad{background:var(--ink);border-color:var(--ink);box-shadow:inset 0 0 0 4px var(--bg)}
+.switch{width:54px;height:32px;border-radius:16px;border:0;background:rgba(127,127,120,.45);position:relative;flex:none}
+.switch::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.switch[aria-checked=true]{background:var(--lime)}
+.switch[aria-checked=true]::after{transform:translateX(22px);background:#0B0B0B}
+.faq{border-bottom:1px solid var(--line);padding-bottom:8px}.faq:last-child{border-bottom:0}
+.faq summary{min-height:44px;display:flex;align-items:center;font-weight:600;cursor:pointer}
+#splash{position:fixed;inset:0;z-index:100;background:#0B0B0B;color:#fff;display:flex;align-items:center;justify-content:center;transition:opacity .45s ease,transform .45s ease}
+#splash.out{opacity:0;transform:scale(1.06);pointer-events:none}
+.sp-in{display:flex;flex-direction:column;align-items:center;gap:18px}
+.sp-logo{display:flex;align-items:center;gap:8px;font-family:var(--f-head);font-weight:700;font-size:64px;letter-spacing:-.04em;line-height:1}
+.sp-w{display:inline-flex}
+.sp-w i{font-style:normal;display:inline-block;opacity:0;transform:translateY(26px);animation:sp-up .5s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(.15s + var(--d)*.09s)}
+.sp-bang{display:inline-flex;align-items:center;justify-content:center;background:#C8F23A;color:#0B0B0B;border-radius:12px;padding:0 14px;opacity:0;transform:scale(.2) rotate(-12deg);animation:sp-pop .55s cubic-bezier(.3,1.5,.5,1) .65s forwards}
+.sp-tag{color:#B9B9B2;font-size:15px;opacity:0;animation:sp-fade .5s ease 1.1s forwards}
+@keyframes sp-up{to{opacity:1;transform:none}}
+@keyframes sp-pop{to{opacity:1;transform:none}}
+@keyframes sp-fade{to{opacity:1}}
+#app.enter main{animation:enter .5s ease both}
+@keyframes enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.sp-w i,.sp-bang,.sp-tag{animation:none;opacity:1;transform:none}#splash{transition:none}#app.enter main{animation:none}.switch::after{transition:none}}
+
+.hb{position:relative;border:0;background:transparent;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;padding:2px}
+.badge{position:absolute;top:4px;right:2px;min-width:18px;height:18px;border-radius:9px;background:var(--lime);color:#0B0B0B;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
+.storm{background:var(--inv-bg);color:var(--inv-fg);box-shadow:0 0 0 2px var(--lime)}
+.storm .muted{color:var(--inv-muted)}
+.warn{display:flex;gap:10px;align-items:flex-start;border:1.5px solid var(--warn);border-radius:14px;padding:12px;background:var(--bg)}
+.warn svg{color:var(--warn);flex:none;margin-top:1px}
+.storm .warn{background:transparent;border-color:#F5B14C;color:var(--inv-fg)}
+.storm .warn svg{color:#F5B14C}
+.al.unread{box-shadow:0 0 0 2px var(--lime)}
+.msgs{display:flex;flex-direction:column;gap:8px}
+.msg{display:flex}.msg.me{justify-content:flex-end}
+.bubble{max-width:86%;padding:10px 14px;border-radius:18px;background:var(--surface);overflow-wrap:anywhere}
+.msg.me .bubble{background:var(--ink);color:var(--bg)}
+.bar-in.chatform{flex-direction:row;align-items:center}
+.chatform input{flex:1;min-width:0}
+.send{width:48px;height:48px;border-radius:50%;border:0;background:var(--lime);color:#0B0B0B;display:inline-flex;align-items:center;justify-content:center;flex:none}
+
+.wel{max-width:460px;margin:0 auto;padding-bottom:calc(28px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:16px}
+.hero{position:relative;margin-inline:-16px;overflow:hidden;background:#BFD7EA;line-height:0}
+.hero>svg{display:block;width:100%;height:auto}
+.hero-badge svg{width:16px;height:16px;flex:none}
+.hero-badge{position:absolute;left:16px;top:max(16px,env(safe-area-inset-top,0px));display:inline-flex;align-items:center;gap:6px;line-height:1.2;background:#C8F23A;color:#0B0B0B;font-weight:700;font-size:13px;padding:8px 12px;border-radius:14px}
+.hero.pre .wk{opacity:0;transform:translateY(14px)}
+.hero.play .wk{animation:pop .7s cubic-bezier(.2,.8,.2,1) both}
+.hero .path{transform-box:fill-box;transform-origin:top;animation:clear 1.8s .3s ease-out both}
+.hero.pre .path{transform:scaleY(0);animation:none}
+.shv{transform-box:view-box;transform-origin:6px -38px;animation:dig 1.1s ease-in-out infinite alternate}
+@keyframes pop{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes clear{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes dig{from{transform:rotate(-14deg)}to{transform:rotate(10deg)}}
+.ph-row{display:flex;gap:10px}
+.cc{display:inline-flex;align-items:center;justify-content:center;min-width:84px;min-height:56px;border-radius:14px;background:var(--surface);font-weight:700;padding:0 12px}
+.ph-row input{flex:1;min-width:0;min-height:56px}
+.sep{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px}
+.sep::before,.sep::after{content:"";flex:1;height:1px;background:var(--line)}
+.sbtn{min-height:56px;border:0;border-radius:14px;background:var(--surface);color:var(--ink);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;width:100%}
+.linkb{min-height:48px;border:0;background:transparent;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
+.otp{letter-spacing:.6em;text-align:center;font-size:28px;font-weight:700;padding-left:.6em;min-height:64px}
+@media (prefers-reduced-motion:reduce){.hero.pre .wk{opacity:1;transform:none}.hero.play .wk,.hero .path,.shv{animation:none}.hero.pre .path{transform:none}}
+
+.tile.off{background:transparent;border:1px dashed var(--line);color:var(--muted);cursor:default}
+.tile.off svg{opacity:.6}.tile.off b{color:var(--muted)}
+.battcard{background:var(--lime);color:#0B0B0B;border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.batt-row{display:flex;gap:12px;align-items:flex-start}
+.batt-ico{width:48px;height:48px;border-radius:14px;background:#0B0B0B;color:var(--lime);display:flex;align-items:center;justify-content:center;flex:none}
+.battcard h2{margin:0;color:#0B0B0B}.batt-sub{font-size:14px;margin-top:2px}
+.batt-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.batt-price{font-weight:700;font-size:15px;white-space:nowrap}
+.battcard .btn{background:#0B0B0B;color:#fff;min-height:48px}
+.spk{animation:spk .9s steps(2,jump-none) infinite}
+@keyframes spk{from{opacity:1}to{opacity:.15}}
+@media (prefers-reduced-motion:reduce){.spk{animation:none}}
+
+#inst{position:fixed;inset:0;z-index:60;display:none}
+#inst.on{display:block}
+.inst-bg{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.inst-sh{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;max-height:92vh;overflow-y:auto;background:var(--bg);color:var(--ink);border-radius:24px 24px 0 0;padding:20px max(16px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px;animation:instUp .35s ease both}
+@keyframes instUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.inst-sh .btn{width:100%}
+.inst-st{margin:0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:8px}
+.inst-st li{counter-increment:s;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--surface);color:var(--muted);transition:background .3s,color .3s;line-height:1.35}
+.inst-st li span{flex:1;min-width:0}
+.inst-st li::before{content:counter(s);flex:none;width:24px;height:24px;border-radius:12px;background:var(--line);color:var(--ink);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.inst-sh[data-step="1"] li[data-n="1"],.inst-sh[data-step="2"] li[data-n="2"],.inst-sh[data-step="3"] li[data-n="3"]{background:var(--lime);color:#0B0B0B}
+.inst-sh[data-step="1"] li[data-n="1"]::before,.inst-sh[data-step="2"] li[data-n="2"]::before,.inst-sh[data-step="3"] li[data-n="3"]::before{background:#0B0B0B;color:var(--lime)}
+.ph{position:relative;width:160px;height:200px;margin:0 auto;border:4px solid var(--muted);border-radius:26px;overflow:hidden;background:#fff;flex:none}
+.ph-scr{position:absolute;inset:0;background:#fff}
+.ph-app{padding:14px 12px;display:flex;flex-direction:column;gap:8px}
+.ph-app b{font-size:13px;color:#0B0B0B;font-family:var(--f-head)}.ph-app b i{font-style:normal;background:#C8F23A;border-radius:4px;padding:0 3px;margin-left:2px}
+.ph-app span{display:block;height:34px;border-radius:8px;background:#F0F0EC}
+.ph-bar{position:absolute;left:0;right:0;bottom:0;height:34px;background:#F2F2F4;display:flex;align-items:center;justify-content:space-around;padding:0 6px}
+.ph-bar u{width:13px;height:13px;border-radius:4px;background:#D4D4D8;display:flex;align-items:center;justify-content:center}.ph-bar u.shr{background:none;width:auto;height:auto}
+.ph-tap{position:absolute;left:50%;bottom:4px;width:28px;height:28px;margin-left:-14px;border-radius:50%;border:3px solid #C8F23A;background:rgba(200,242,58,.35);opacity:0;transform:scale(.6);transition:opacity .3s,transform .3s}
+.inst-sh[data-step="1"] .ph-tap{opacity:1;transform:scale(1);animation:tapP 1.1s ease-in-out infinite}
+@keyframes tapP{50%{transform:scale(1.25)}}
+.ph-sheet{position:absolute;left:0;right:0;bottom:0;padding:10px 8px 8px;border-radius:16px 16px 0 0;background:#E6E6EB;display:flex;flex-direction:column;gap:6px;transform:translateY(105%);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.ph-sheet div{background:#fff;border-radius:8px;padding:8px 10px;font-size:10px;font-weight:600;color:#0B0B0B}
+.ph-sheet div.hl{background:#C8F23A;font-weight:800}
+.inst-sh[data-step="2"] .ph-sheet{transform:none}
+.ph-home{position:absolute;inset:0;background:linear-gradient(#BFD7EA,#8EA9C4);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start;gap:10px 8px;padding:14px 10px;opacity:0;transition:opacity .45s}
+.ph-home i{display:block;aspect-ratio:1;border-radius:9px;background:rgba(255,255,255,.55)}
+.ph-home .mw{display:block;text-align:center;align-self:start}
+.ph-home .me{width:27px;height:27px;margin:0 auto 3px;border-radius:9px;background:#0B0B0B;color:#C8F23A;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;font-family:var(--f-head)}
+.ph-home em{display:block;font-style:normal;font-size:8px;font-weight:700;color:#0B0B0B;white-space:nowrap;margin:0 -12px}
+.inst-sh[data-step="3"] .ph-home{opacity:1}
+.inst-sh[data-step="3"] .ph-home .me{animation:meP .6s cubic-bezier(.2,.8,.2,1) both .15s}
+@keyframes meP{from{transform:scale(.2);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.inst-sh,.ph-sheet,.ph-home,.ph-tap,.inst-st li{transition:none;animation:none}.inst-sh[data-step] .ph-tap,.inst-sh[data-step="3"] .ph-home .me{animation:none}}
+.sp{display:flex;flex-direction:column;gap:8px}
+.sp .pill{white-space:nowrap}
+.lvls{display:flex;flex-direction:column;gap:8px}
+.lvl{text-align:left;border:2px solid var(--line);background:var(--bg);color:var(--ink);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:3px;min-height:48px;font:inherit;width:100%}
+.lvl.on{border-color:var(--ink);background:var(--lime);color:var(--on-lime)}
+.lvl:disabled{opacity:.55}
+.lvl-h{display:flex;justify-content:space-between;gap:8px;font-size:16px}.lvl-p{font-weight:800}
+.lvl-t{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
+.inc{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.rules{margin:4px 0 10px}.rules summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center}
+
+/* standalone reset */
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);-webkit-text-size-adjust:100%}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+
+</head>
+<body>
+<div id="app"></div>
+<div id="inst"></div>
+<div id="toast" class="toast" hidden role="status"></div>
+<div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-logo"><span class="sp-w"><i style="--d:0">T</i><i style="--d:1">A</i><i style="--d:2">Z</i><i style="--d:3">K</i></span><b class="sp-bang">!</b></div><div class="sp-tag">Life happens. We handle it.</div></div></div>
+
+<script>
+(()=>{
+'use strict';
+const KEY='tazk-mvp-v2',AKEY='tazk-account-v1';
+const PAY_ON_SITE=true; // set to false to hide "Pay on site" once customers trust the app
+const SNOW_WINDOW_HOURS=6;   // our promise: snow cleared within 6 hours after the snow stops
+const SNOW_ALERT_IN=1;       // alert customers when this many inches or more are forecast
+// Snow pricing = live forecast (inches) x the service level the customer picks, capped. All numbers are starting values to tune.
+const SNOW_PRICING={
+ on:true,
+ tiers:[ // from the live forecast: inches expected for the storm (or that just fell)
+  {max:0.5,label:'Light snow',mult:1.00},
+  {max:2,label:'Moderate snow',mult:1.20},
+  {max:6,label:'Heavy snow',mult:1.50},
+  {max:Infinity,label:'Major storm',mult:1.90}],
+ levels:{ // what the customer chooses
+  standard:{label:'Standard',tag:'After the storm',mult:1.00,visits:'One visit after the snow stops, within our usual 6 hours.'},
+  active:{label:'Active clearing',tag:'During the storm',mult:1.50,visits:'Up to 2 visits: while it snows, plus a final pass after.'},
+  vip:{label:'VIP Always Clear',tag:'24/7, before, during and after',mult:2.50,visits:'Up to 3 visits: before, during and after the storm.'}},
+ afterHours:24,minTrace:0.1,cap:3.5};
+const SNOW_OPS={crews:4,perCrewHour:2,pendingJobs:null}; // pendingJobs: put the real count of pending snow jobs here (later fed from dispatch). null means unknown, so only very strong storms trigger a delay notice.
+const SVC_OFF=['junk','handyman','turnover']; // Services switched off for now. They show as Coming soon and cannot be booked. Remove a key to turn it back on.
+const AUTH_DEMO=true;        // Demo sign-in: no text or email is sent and any 4-digit code works. Connect a real sign-in service before taking real customers.
+const DEMO_TOOLS=true;       // shows "Demo: storm preview" in Account. Set to false at launch.
+const CITY={'Wheaton':{lat:41.866,lon:-88.107},'Glen Ellyn':{lat:41.878,lon:-88.067},'Naperville':{lat:41.786,lon:-88.147},'Carol Stream':{lat:41.913,lon:-88.135},'Glendale Heights':{lat:41.914,lon:-88.080}};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+const DAY=864e5;
+
+const IC={
+ spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+ truck:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17" r="1.6"/><circle cx="17" cy="17" r="1.6"/>',
+ snow:'<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>',
+ wrench:'<path d="M14.5 6.5a4 4 0 0 0 4.9 4.9L11 19.8a2 2 0 0 1-2.8-2.8z"/><path d="M14.5 6.5l2.5-2.5"/>',
+ flame:'<path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-1.5.6-2.6 1.4-3.5C10 9.5 11 8 12 3z"/>',
+ bolt:'<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+ fuel:'<path d="M5 20V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15M5 20h10M15 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
+ building:'<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 10h4a1 1 0 0 1 1 1v10M4 21h16M8 8h3M8 12h3M8 16h3"/>',
+ pin:'<path d="M12 21s6-5.6 6-10a6 6 0 0 0-12 0c0 4.4 6 10 6 10z"/><circle cx="12" cy="11" r="2"/>',
+ back:'<path d="M15 5l-7 7 7 7"/>', check:'<path d="M5 12l5 5 9-10"/>', plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>',
+ camera:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+ star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+ home:'<path d="M4 11l8-7 8 7v9H4z"/>', clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+ send:'<path d="M4 12l16-8-6 16-3-7z"/>', shield:'<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+ card:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 11h18"/>',
+ cash:'<rect x="3" y="7" width="18" height="11" rx="2"/><circle cx="12" cy="12.5" r="2.5"/>',
+ bell:'<path d="M6 17v-6a6 6 0 0 1 12 0v6l1.5 2h-15zM10 21h4"/>',
+ chat:'<path d="M4 5h16v11H9l-5 4z"/>',
+ alert:'<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17.5v.1"/>',
+ mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'
+};
+const ic=(n,s=22,sw=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+/* ---------- Catalog (sample prices, editable in Admin) ---------- */
+const HOME_SIZES=[['Studio',1],['1 bedroom',1.3],['2 bedrooms',1.7],['3+ bedrooms',2.2]];
+const SVC={
+ cleaning:{name:'Move-out cleaning',short:'Cleaning',icon:'spark',base:110,blurb:'Move-in and move-out, top to bottom',sizeLabel:'Home size',sizes:HOME_SIZES,
+  addons:[['fridge','Inside fridge and oven',35],['windows','Interior windows',40],['carpet','Carpet shampoo',60]]},
+ turnover:{name:'Property turnover',short:'Turnover',icon:'building',base:220,blurb:'Ready to rent between tenants',sizeLabel:'Unit size',sizes:HOME_SIZES,
+  addons:[['paint','Paint touch-up',90],['locks','Rekey locks',45],['haul','Leftover item haul-away',60]]},
+ junk:{name:'Junk removal',short:'Junk removal',icon:'truck',base:69,blurb:'Sofas, mattresses, garage cleanouts',sizeLabel:'How much',
+  sizes:[['1 large item',1],['A few items',1.7],['Garage or basement',3.2],['Full truckload',4.6]],
+  addons:[['stairs','Carry from upstairs',25],['sweep','Sweep the area after',15]]},
+ snow:{name:'Snow removal',short:'Snow removal',icon:'snow',base:35,blurb:'Entryway included. Add driveway and cars',sizeLabel:'Snowfall',
+  sizes:[['Light, under 3 in',1],['Moderate, 3 to 6 in',1.5],['Heavy, 6 in or more',2]],
+  addons:[['drive','Driveway',45],['veh','Vehicle dig-out',20,1],['salt','Salt the walkway',15]]},
+ handyman:{name:'Handyman',short:'Handyman',icon:'wrench',base:80,blurb:'Repairs and small fixes',sizeLabel:'Time needed',
+  sizes:[['1 hour',1],['2 hours',1.8],['Half day',3.2]],addons:[['parts','Parts pickup',20]]},
+ battery:{name:'Battery boost',short:'Battery boost',icon:'bolt',base:59,blurb:'Dead battery in the cold',addons:[['test','Battery health test',10]]}
+};
+const ZONES={'Wheaton':{x:40,y:40,adj:0},'Glen Ellyn':{x:80,y:46,adj:0},'Carol Stream':{x:22,y:6,adj:0},'Glendale Heights':{x:62,y:4,adj:0},'Naperville':{x:36,y:112,adj:0}};
+const NEARBY=['Chicago','West Chicago','Aurora','Lombard','Downers Grove','Elmhurst','Villa Park','Addison','Bloomingdale','Bartlett','Warrenville','Winfield','Lisle','Woodridge','Bolingbrook','Schaumburg','Oak Brook','Hinsdale','Westmont','Roselle','Batavia','Geneva','Darien','Oswego','Plainfield','Itasca','Hanover Park','Streamwood','Elgin','Oak Park','Evanston','Joliet'];
+const PLANS_ALL=[
+ {id:'snow',name:'Snow Season Pass',price:349,per:'prepaid for the season',rec:false,desc:'One visit after every real storm, with priority dispatch.',
+  incl:['Entryway and walkway cleared once per storm','Visit starts after the snow stops, within our usual 6 hours','Priority dispatch ahead of one-time bookings','No storm pricing on covered storms'],
+  rules:['Covers up to 12 storms per season. Storms 13 and up are 20% off the regular per-storm price.','A storm counts when the forecast is 2 inches or more. Lighter snow does not use up a storm, and you can still book it for 20% off.','One visit per storm. Want us before, during and after? That is the VIP All-Access Pass.','We schedule each visit for you. You do not need to book every storm.']},
+ {id:'vip',name:'VIP All-Access Pass',price:899,per:'prepaid for the season',rec:true,desc:'Always clear: before, during and after every storm.',
+  incl:['Entryway, walkway and driveway','Up to 3 visits per storm: before, during and after','Top priority dispatch, ahead of every other booking','No storm pricing on covered storms'],
+  rules:['Covers up to 14 storms per season. Storms 15 and up are 20% off the regular VIP per-storm price.','Up to 3 visits per storm. Visits beyond that are not included.','A storm counts when the forecast is 2 inches or more. Lighter snow does not use up a storm.','We schedule the visits for you based on the live forecast.']},
+ {id:'land',name:'Landlord Monthly Care',price:180,per:'per month',rec:true,desc:'A monthly walkthrough, small repairs and turnover priority.'},
+ {id:'road',name:'Winter Roadside Club',price:9,per:'per month',rec:true,desc:'Lower prices on battery boosts all winter.'}
+];
+const PLANS=PLANS_ALL.filter(p=>!(p.id==='land'&&SVC_OFF.includes('handyman')));
+const STATUS={dispatching:'Matching an operator',nopro:'Dispatcher is assigning',offered:'Operator notified',enroute:'On the way',working:'Working',done:'Done'};
+
+/* ---------- State ---------- */
+function seed(){
+ const now=Date.now();
+ const providers=[
+  {id:'p1',name:'Marcus R.',type:'staff',skills:['junk','handyman','turnover'],rating:4.9,zone:'Wheaton',online:true,demo:true},
+  {id:'p2',name:'Dana K.',type:'partner',skills:['battery'],rating:4.8,zone:'Glen Ellyn',online:true,demo:true},
+  {id:'p3',name:'Luis and Co.',type:'partner',skills:['cleaning','turnover'],rating:4.9,zone:'Carol Stream',online:true,demo:true},
+  {id:'p4',name:'Priya S.',type:'staff',skills:['snow','cleaning','handyman'],rating:4.7,zone:'Glendale Heights',online:true,demo:true},
+  {id:'p5',name:'Tom W.',type:'partner',skills:['snow','junk'],rating:4.6,zone:'Naperville',online:true,demo:true}];
+ const rows=[['junk','Wheaton',0,'p1',5,1],['cleaning','Carol Stream',0,'p3',5,2],['battery','Glen Ellyn',0,'p2',5,0],
+  ['snow','Glendale Heights',1,'p4',4,1],['handyman','Wheaton',2,'p1',5,1],['turnover','Carol Stream',3,'p3',4,2],
+  ['junk','Naperville',4,'p5',4,2],['snow','Wheaton',5,'p4',5,2],['cleaning','Glendale Heights',5,'p4',4,1],
+  ['battery','Naperville',6,'p2',5,0],['junk','Carol Stream',6,'p1',5,0]];
+ const jobs=rows.map((r,i)=>{const [svc,zone,d,pv,rt,size]=r;const it={svc,size,add:{}};
+  const created=now-d*DAY-(i%5)*36e5-36e5;
+  return {id:'s'+i,order:'so'+i,svc,sizeLabel:SVC[svc].sizes?SVC[svc].sizes[size][0]:'',extras:'',price:Math.round(itemPrice(it,{})*(1+ZONES[zone].adj)),
+   zone,address:'',whenText:'Completed',status:'done',provider:pv,rating:rt,created,doneAt:created+72e5,mine:false,demo:true,photos:0,why:''}});
+ return {jobs,providers,plans:[],cfg:{base:{}},seq:1};
+}
+let S=null;
+try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){S=null}
+if(!S||!S.jobs)S=seed();
+S.jobs=S.jobs.filter(j=>SVC[j.svc]);S.providers.forEach(p=>{p.skills=p.skills.filter(k=>SVC[k])});
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let A=null;
+try{A=JSON.parse(localStorage.getItem(AKEY)||'null')}catch(e){A=null}
+function newAcct(){return {name:'',phone:'',email:'',photo:'',address:'',city:'Wheaton',otherCity:'',pay:PAY_ON_SITE?'onsite':'card',push:true,sms:true,mail:false,promo:true,theme:'system',sim:'off',signedIn:false}}
+A=Object.assign(newAcct(),A||{});
+if(!PAY_ON_SITE&&A.pay==='onsite')A.pay='card';
+if(A.city!=='__other'&&!ZONES[A.city])A.city='Wheaton';
+const saveA=()=>{try{localStorage.setItem(AKEY,JSON.stringify(A))}catch(e){}};
+function applyTheme(){const r=document.documentElement,t=A.theme;
+ if(t==='system'){if(r.dataset.tazkSet){r.removeAttribute('data-theme');delete r.dataset.tazkSet}}
+ else{r.setAttribute('data-theme',t);r.dataset.tazkSet='1'}}
+applyTheme();
+
+const ui={role:'customer',tab:'home',screen:'home',draft:null,order:null,sim:true,pid:'p1',aiText:'',aiMsg:'',photos:{},delAsk:false,au:newAu(),splashDone:false,heroPlayed:false};
+function newDraft(){return {items:[],zone:A.city,otherCity:A.otherCity,address:A.address,when:'tomorrow',date:'',notes:'',photos:[],err:'',pay:A.pay}}
+ui.draft=newDraft();
+
+/* ---------- Pricing ---------- */
+function itemPrice(it,cfgOverride){
+ const s=SVC[it.svc];const base=((cfgOverride||S.cfg).base||{})[it.svc]??s.base;
+ const byForecast=it.svc==='snow'&&!cfgOverride; // snow price comes from the live forecast, never from a size the customer picks
+ let p=base*(s.sizes&&!byForecast?s.sizes[it.size][1]:1);
+ s.addons.forEach(a=>{p+=a[2]*(it.add[a[0]]||0)});
+ return p;
+}
+const RUSH={asap:.25,today:.1,tomorrow:0,date:0};
+function quote(d){
+ const adj=(ZONES[d.zone]||{adj:0}).adj,u=RUSH[d.when]||0,sc=snowCtx(),P=SNOW_PRICING;
+ let stormAmt=0,levelAmt=0,lvlKey='standard';
+ const lines=d.items.map(it=>{
+  const sub=itemPrice(it);
+  if(it.svc==='snow'){
+   const k=lvlOk(it.lvl||'standard')?(it.lvl||'standard'):'standard';lvlKey=k;
+   const p0=Math.round(sub*(1+adj)),p1=Math.round(sub*(1+adj)*sc.mult),p2=Math.round(sub*(1+adj)*Math.min(P.cap,sc.mult*P.levels[k].mult));
+   stormAmt+=p1-p0;levelAmt+=p2-p1;return {it,sub,price:p2,lvl:k}}
+  return {it,sub,price:Math.round(sub*(1+adj)*(1+u))}});
+ const sub=Math.round(lines.reduce((a,l)=>a+l.sub,0));
+ const total=lines.reduce((a,l)=>a+l.price,0);
+ const zoneFee=Math.round(sub*adj);
+ return {lines,sub,zoneFee,storm:stormAmt,level:levelAmt,lvl:lvlKey,sc,rush:total-sub-zoneFee-stormAmt-levelAmt,total};
+}
+const take=p=>p&&p.type==='staff'?.35:.2;
+
+/* ---------- Smart request parser (keyword rules, no network) ---------- */
+const NUM={one:1,two:2,three:3,four:4,un:1,una:1,dos:2,tres:3,cuatro:4};
+const WD={sunday:0,monday:1,tuesday:2,wednesday:3,thursday:4,friday:5,saturday:6,domingo:0,lunes:1,martes:2,miercoles:3,'miércoles':3,jueves:4,viernes:5,sabado:6,'sábado':6};
+function nextWeekday(i){const d=new Date();let diff=(i-d.getDay()+7)%7;if(diff===0)diff=7;d.setDate(d.getDate()+diff);return d.toLocaleDateString('en-CA')}
+function parseAI(text){
+ const s=text.toLowerCase();
+ const R=[['cleaning',/clean|limpi|maid|scrub|move.?out|move.?in/],['junk',/junk|sofa|couch|mattress|haul|removal|retir|mueble|basura|trash|furniture/],
+  ['snow',/snow|shovel|nieve|driveway|plow/],['battery',/battery|jump ?start|dead car|bater/],
+  ['handyman',/handyman|repair|\bfix\b|leak|install|mainten|mantenimiento/],
+  ['turnover',/turnover|tenant|landlord|inquilino|propiedad|rental unit/]];
+ const found=R.filter(r=>r[1].test(s)).map(r=>r[0]).filter(k=>!SVC_OFF.includes(k));
+ if(!found.length)return null;
+ let size=null;
+ const m=s.match(/(\d|one|two|three|four|un|una|dos|tres|cuatro)\s*[- ]?(bed|bdrm|br\b|habit|rec[aá]mara)/);
+ if(m){const n=NUM[m[1]]||parseInt(m[1],10);size=Math.min(3,Math.max(1,n));}
+ else if(/studio|estudio/.test(s))size=0;
+ let when=null,date='';
+ const wd=s.match(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|domingo|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado)\b/);
+ if(/asap|right now|urgent|ahora|\bnow\b|stuck|dead/.test(s))when='asap';
+ else if(/today|hoy/.test(s))when='today';
+ else if(/tomorrow|ma[ñn]ana/.test(s))when='tomorrow';
+ else if(wd){when='date';date=nextWeekday(WD[wd[1]]);}
+ const items=found.map(svc=>{const it={svc,size:0,add:{}};
+  if(SVC[svc].sizes&&size!=null&&(svc==='cleaning'||svc==='turnover'))it.size=Math.min(size,SVC[svc].sizes.length-1);
+  if(svc==='snow'&&/driveway/.test(s))it.add.drive=1;
+  if(svc==='junk'&&/stairs|upstairs|escalera/.test(s))it.add.stairs=1;
+  return it});
+ return {items,when,date,found};
+}
+const fmtDate=iso=>new Date(iso+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+function nextStormText(d){
+ const c=snowCtx(),it=(d.items.find(i=>i.svc==='snow')||{}),lv=lvlOk(it.lvl||'standard')?(it.lvl||'standard'):'standard';
+ const how={standard:'We clear it after the snow stops.',active:'We start while it snows and finish after.',vip:'We come before, during and after.'}[lv];
+ if(!c.active)return 'No snow in the forecast yet. We watch it for you and come with your next snowfall. '+how;
+ if(c.phase==='before')return 'Snow is on the way: about '+fmtIn(c.inches)+', starting in about '+Math.max(1,Math.round(c.hoursTo))+' hours. '+how;
+ if(c.phase==='during')return 'Snowing now: about '+fmtIn(c.inches)+' so far. '+how;
+ return 'The last storm just ended (about '+fmtIn(c.inches)+'). Your Standard visit comes right away.';
+}
+function snowWhen(sc){return sc.phase==='before'?'Next storm · in about '+Math.max(1,Math.round(sc.hoursTo))+' h':sc.phase==='during'?'Snowing now':sc.phase==='after'?'Storm just ended':'Next storm'}
+const whenText=d=>({asap:'ASAP',today:'Today',tomorrow:'Tomorrow',date:d.date?fmtDate(d.date):'Pick a date'}[d.when]);
+
+/* ---------- Dispatch ---------- */
+function dispatch(j){
+ const z=ZONES[j.zone];
+ const c=S.providers.filter(p=>p.online&&p.skills.includes(j.svc)&&!(j.declined||[]).includes(p.id)).map(p=>{
+  const pz=ZONES[p.zone];const d=Math.hypot(pz.x-z.x,pz.y-z.y)*.08;
+  const busy=S.jobs.some(x=>x.provider===p.id&&['offered','enroute','working'].includes(x.status));
+  return {p,d,busy,score:p.rating*10-d*3+(p.type==='staff'?2:0)-(busy?15:0)}}).sort((a,b)=>b.score-a.score);
+ if(!c.length){j.status='nopro';j.provider=null;j.t=Date.now();return}
+ const t=c[0];j.provider=t.p.id;j.dist=t.d;j.status='offered';j.t=Date.now();
+ j.why=`${t.d.toFixed(1)} mi away, ${t.p.rating.toFixed(1)} rating, right skills, ${t.busy?'finishing another job':'available now'}`;
+}
+function setStatus(j,st){
+ j.status=st;j.t=Date.now();
+ if(st==='enroute'){j.etaMs=Math.min(14000,Math.max(6000,(j.dist||1)*4000+4000));}
+ if(st==='done')j.doneAt=Date.now();
+ save();
+}
+const prog=j=>j.status==='enroute'?Math.min(.95,(Date.now()-j.t)/(j.etaMs||10000)):(j.status==='working'||j.status==='done'?1:0);
+
+/* ---------- Views ---------- */
+const provOf=id=>S.providers.find(p=>p.id===id);
+const initials=n=>n.split(/[\s.&]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+const myJobs=()=>S.jobs.filter(j=>j.mine);
+function orders(){
+ const m={};myJobs().forEach(j=>{(m[j.order]=m[j.order]||[]).push(j)});
+ return Object.values(m).sort((a,b)=>b[0].created-a[0].created);
+}
+
+
+/* ---------- Alerts, forecast, storm plan, support chat ---------- */
+let N={items:[],keys:{}};
+try{N=Object.assign({items:[],keys:{}},JSON.parse(localStorage.getItem('tazk-notes-v1')||'null')||{})}catch(e){}
+const saveN=()=>{try{localStorage.setItem('tazk-notes-v1',JSON.stringify(N))}catch(e){}};
+let CH=[];
+try{CH=JSON.parse(localStorage.getItem('tazk-chat-v1')||'[]')||[]}catch(e){CH=[]}
+const saveCH=()=>{try{localStorage.setItem('tazk-chat-v1',JSON.stringify(CH.slice(-40)))}catch(e){}};
+let F={ok:false,city:'',days:[],d:[],ht:[],hs:[],at:0};
+try{const c=JSON.parse(localStorage.getItem('tazk-fc-v1'));if(c&&c.ok&&c.at)F=c}catch(e){}  // last known forecast, used for up to 6 hours if the live one cannot load
+const fcFresh=()=>F.ok&&Date.now()-F.at<6*36e5;
+const QUICK=['Where is my service?','Will the storm delay me?','How does pay on site work?','Where do you work?','How much is snow removal?'];
+const fmtIn=n=>{const r=Math.round(n*10)/10;return r+(r===1?' inch':' inches')};
+const fmtHour=h=>((h%24)%12||12)+((h%24)<12?' AM':' PM');
+const unreadCount=()=>N.items.filter(n=>!n.read).length;
+function ago(t){const m=Math.round((Date.now()-t)/6e4);if(m<1)return 'Just now';if(m<60)return m+' min ago';const h=Math.round(m/60);if(h<24)return h+' h ago';return Math.round(h/24)+' d ago'}
+function note(key,type,title,body){
+ if(key&&N.keys[key])return false;
+ if(key)N.keys[key]=1;
+ N.items.unshift({id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type,title,body,at:Date.now(),read:false});
+ N.items=N.items.slice(0,40);saveN();
+ try{if(A.push&&('Notification' in window)&&Notification.permission==='granted')new Notification(title,{body})}catch(e){}
+ return true;
+}
+function askPush(){
+ try{
+  if(!('Notification' in window)){toast('This browser does not support notifications');return}
+  Notification.requestPermission().then(p=>{if(p==='granted'){A.push=true;saveA();toast('Notifications allowed')}else toast('Notifications are blocked in this browser');render()});
+ }catch(e){toast('Notifications are not available here')}
+}
+async function loadForecast(){
+ const c=CITY[A.city];if(!c)return;
+ try{
+  const u='https://api.open-meteo.com/v1/forecast?latitude='+c.lat+'&longitude='+c.lon+'&hourly=snowfall&daily=snowfall_sum&precipitation_unit=inch&timezone=America%2FChicago&forecast_days=3&past_hours=24';
+  const r=await fetch(u);if(!r.ok)throw new Error('forecast');
+  const j=await r.json();
+  F={ok:true,city:A.city,days:j.daily.time,d:j.daily.snowfall_sum,ht:j.hourly.time,hs:j.hourly.snowfall,at:Date.now()};
+  try{localStorage.setItem('tazk-fc-v1',JSON.stringify(F))}catch(e){}
+ }catch(e){return}
+ checkStormNotes();
+ if(!typing())render();
+}
+function stormPlan(inches,sim){
+ const mine=S.jobs.filter(j=>j.mine&&j.svc==='snow'&&j.status!=='done').length;
+ const others=sim?Math.round(8+inches*10):(SNOW_OPS.pendingJobs||0);
+ const hrs=(others+mine)/(SNOW_OPS.crews*SNOW_OPS.perCrewHour);
+ const delay=hrs>SNOW_WINDOW_HOURS||inches>=8;
+ const lo=Math.max(SNOW_WINDOW_HOURS+1,Math.ceil(hrs*0.7)),hi=Math.max(lo+1,Math.ceil(hrs));
+ return {level:inches>=6?'heavy':inches>=3?'moderate':'light',pending:others,hrs,delay,lo,hi};
+}
+
+/* ---------- Storm pricing context ---------- */
+function chiHours(){
+ try{const f=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()),g=t=>+f.find(x=>x.type===t).value;
+  return Date.UTC(g('year'),g('month')-1,g('day'),g('hour'),g('minute'))/36e5}catch(e){return Date.now()/36e5}
+}
+const labHours=t=>Date.UTC(+t.slice(0,4),+t.slice(5,7)-1,+t.slice(8,10),+t.slice(11,13),0)/36e5;
+function snowEvents(){
+ const ev=[];let cur=null;
+ F.ht.forEach((t,k)=>{const v=F.hs[k]||0;if(v<0.01)return;const h=labHours(t);
+  if(cur&&h-cur.e<=3){cur.e=h+1;cur.inches+=v}else{cur={s:h,e:h+1,inches:v};ev.push(cur)}});
+ return ev.filter(e=>e.inches>=SNOW_PRICING.minTrace);
+}
+function snowCtx(){
+ const P=SNOW_PRICING,none={active:false,mult:1,parts:[],inches:0,phase:'none',tier:null};
+ if(!P.on||A.city==='__other')return none;
+ let phase='none',inches=0,hoursTo=0;
+ if(DEMO_TOOLS&&A.sim&&A.sim!=='off'){
+  const m={snow:['before',3],heavy:['before',9],light:['before',0.3],during:['during',4],after:['after',4]}[A.sim];
+  if(!m)return none;phase=m[0];inches=m[1];hoursTo=24;
+ }else if(fcFresh()&&F.city===A.city){
+  const now=chiHours(),ev=snowEvents();
+  const during=ev.find(e=>e.s<=now&&now<e.e);
+  const after=ev.filter(e=>e.e<=now&&now-e.e<=P.afterHours).pop();
+  const next=ev.find(e=>e.s>now&&e.s-now<=48);
+  if(during){phase='during';inches=during.inches}
+  else if(after){phase='after';inches=after.inches}
+  else if(next){hoursTo=next.s-now;phase='before';inches=next.inches}
+ }
+ if(phase==='none')return none;
+ const t=P.tiers.find(x=>inches<x.max);
+ return {active:true,phase,inches,hoursTo,tier:t,mult:t.mult,parts:[{label:t.label+' ('+fmtIn(inches)+')',mult:t.mult}]};
+}
+const snowMult=()=>snowCtx().mult;
+const LV=SNOW_PRICING.levels;
+const lvlOk=k=>k==='standard'||snowCtx().phase!=='after';  // Active and VIP only make sense before or during a storm
+function lvlPrice(it,k){const adj=(ZONES[ui.draft.zone]||{adj:0}).adj;return Math.round(itemPrice(it)*(1+adj)*Math.min(SNOW_PRICING.cap,snowCtx().mult*LV[k].mult))}
+function snowNote(){
+ const c=snowCtx();if(!c.active)return '';
+ const when={before:'Snow expected in about '+Math.max(1,Math.round(c.hoursTo))+' hours.',during:'Snowing now.',after:'The snow has stopped.'}[c.phase];
+ return c.tier.label+' (about '+fmtIn(c.inches)+') · '+when;
+}
+function storm(){
+ if(A.city==='__other')return null;
+ let day=null,inches=0,start='',end='',sim=false;
+ if(DEMO_TOOLS&&(A.sim==='snow'||A.sim==='heavy')){sim=true;day='tomorrow';inches=A.sim==='heavy'?9:3;start='6 AM';end=A.sim==='heavy'?'6 PM':'2 PM'}
+ else if(fcFresh()&&F.city===A.city){
+  const i=F.d[0]>=SNOW_ALERT_IN?0:(F.d[1]>=SNOW_ALERT_IN?1:-1);
+  if(i<0)return null;
+  day=i===0?'today':'tomorrow';inches=F.d[i];
+  const hs=[];F.ht.forEach((t,k)=>{if(t.slice(0,10)===F.days[i]&&F.hs[k]>0.01)hs.push(parseInt(t.slice(11,13),10))});
+  if(hs.length){start=fmtHour(Math.min(...hs));end=fmtHour(Math.max(...hs)+1)}
+ }else return null;
+ return Object.assign({day,inches,start,end,sim},stormPlan(inches,sim));
+}
+function checkStormNotes(){
+ const s=storm();if(!s)return false;
+ const key='storm-'+(s.sim?'sim-'+A.sim:F.days[s.day==='today'?0:1]);
+ let added=note(key,'storm','Snow '+s.day+". We're ready.",'About '+fmtIn(s.inches)+' in '+A.city+'.'+(s.start?' Snow expected '+s.start+' to '+s.end+'.':'')+' Book snow removal now to reserve your spot.');
+ if(s.delay)added=note('delay-'+key,'delay','Heads up: possible delays','Heavy snow and many pending jobs may push visits past our usual '+SNOW_WINDOW_HOURS+'-hour window. We expect to reach you about '+s.lo+' to '+s.hi+' hours after the snow stops. We are telling you now so you can plan.')||added;
+ return added;
+}
+function noteJob(j){
+ if(!j.mine||j.noted===j.status)return false;
+ j.noted=j.status;
+ const s=SVC[j.svc].name,p=provOf(j.provider),who=p?p.name:'An operator';
+ const M={offered:['Operator assigned',who+' is lined up for your '+s+'.'],nopro:["We're assigning your operator",'Our dispatcher is assigning someone by hand for your '+s+'. We will confirm soon.'],
+  enroute:['On the way',who+' is heading to you for '+s+'.'],working:['Work started','Your '+s+' is in progress.'],done:['Job done','Your '+s+' is complete. Rate your experience in Activity.']}[j.status];
+ return M?note('job-'+j.id+'-'+j.status,'job',M[0],M[1]):false;
+}
+function stormCard(){
+ const s=storm();if(!s)return '';
+ const mine=S.jobs.find(j=>j.mine&&j.svc==='snow'&&j.status!=='done');
+ return `<section class="card storm" role="status">
+  <div class="row"><span class="ico">${ic('snow',24)}</span><div><b style="font-size:17px">Snow ${s.day}. We're ready.</b>
+  <div class="sm muted">About ${fmtIn(s.inches)} in ${esc(A.city)}${s.start?', '+s.start+' to '+s.end:''}.${s.sim?' (demo)':''}</div></div></div>
+  ${snowNote()?`<div class="sm muted">${esc(snowNote())}</div>`:''}
+  ${s.delay?`<div class="warn">${ic('alert',20)}<div><b>Heavy demand expected</b><div class="sm">We expect to reach you about ${s.lo} to ${s.hi} hours after the snow stops, later than our usual ${SNOW_WINDOW_HOURS} hours. We would rather tell you now than leave you guessing.</div></div></div>`:`<div class="sm muted">We aim to finish within ${SNOW_WINDOW_HOURS} hours after the snow stops.</div>`}
+  ${mine?`<button class="btn ghost" data-a="track" data-o="${mine.order}">Follow your snow visit</button>`:`<button class="btn lime" data-a="snow" data-v="drive">Reserve snow removal</button>`}</section>`;
+}
+function delayNote(j){
+ if(j.svc!=='snow'||j.status==='done')return '';
+ const s=storm();if(!s||!s.delay)return '';
+ return `<div class="warn">${ic('alert',20)}<div><b>Delay notice</b><div class="sm">Heavy snow and many pending jobs. We expect to reach you about ${s.lo} to ${s.hi} hours after the snow stops. We will keep updating you here.</div></div></div>`;
+}
+function statusText(){
+ const mine=myJobs(),open=mine.filter(j=>j.status!=='done');
+ if(!open.length){const last=mine.slice().sort((a,b)=>b.created-a.created)[0];return last?'You have no active services. Your last one, '+SVC[last.svc].name+', is complete.':'You have no active services yet. Tap Home to book one.'}
+ return 'Here is where things stand. '+open.map(j=>{const p=provOf(j.provider);
+  const eta=Math.max(1,Math.round(((j.dist||1)*4+3)*(1-prog(j))));
+  return SVC[j.svc].name+': '+STATUS[j.status].toLowerCase()+(p&&j.status!=='dispatching'&&j.status!=='offered'?' with '+p.name:'')+(j.status==='enroute'?', about '+eta+' min away':'')+'.'}).join(' ');
+}
+function stormText(){
+ const s=storm();
+ if(!s)return 'I checked the forecast for '+(A.city==='__other'?'your area':A.city)+'. No significant snow is expected in the next two days. I keep watching around the clock, and if snow is coming you will get an alert here first.';
+ let t='Snow is expected '+s.day+': about '+fmtIn(s.inches)+(s.start?', '+s.start+' to '+s.end:'')+". We're ready. We aim to finish within "+SNOW_WINDOW_HOURS+' hours after the snow stops.';
+ if(s.delay)t='Snow is expected '+s.day+': about '+fmtIn(s.inches)+(s.start?', '+s.start+' to '+s.end:'')+'. With this much snow and this many pending jobs, we may go past our usual '+SNOW_WINDOW_HOURS+'-hour window. We expect to reach you about '+s.lo+' to '+s.hi+' hours after the snow stops. We would rather tell you now than leave you waiting. You will get updates here.';
+ return t;
+}
+function botAnswer(q){
+ const s=q.toLowerCase(),has=re=>re.test(s);
+ const hasStatus=has(/where is|status|track|\beta\b|arriv|my (service|job|booking|order)|order|estado/),hasStorm=has(/storm|delay|\blate\b|forecast|weather|nieve|retras|snowfall|snowing|will it snow|snow (is|today|tomorrow|coming)/);
+ const priceQ=has(/price|cost|how much|quote|cuanto|precio/);
+ if(!priceQ){
+  if(hasStatus&&hasStorm)return statusText()+' '+stormText();
+  if(hasStatus)return statusText();
+  if(hasStorm)return stormText();
+ }
+ {const off=[['junk',/junk|sofa|couch|mattress|haul|furniture|basura|mueble/],['handyman',/handyman|repair|\bfix\b|leak|install|mantenimiento/],['turnover',/turnover|tenant|landlord|inquilino|rental unit/]].find(o=>SVC_OFF.includes(o[0])&&o[1].test(s));
+  if(off)return SVC[off[0]].name+' is coming soon. Right now we offer move-out cleaning, snow removal and battery boost.'}
+ if(has(/^(hi|hello|hey|hola)\b/))return 'Hi! I can check your service, snow and delays, prices, pay on site or where we work. What do you need?';
+ if(has(/thank|gracias/))return "Anytime. I'm here 24 hours a day.";
+ if(has(/pay|cash|card|charge|cobr|pago/))return 'Pay on site means you book without a card. You pay your operator the price you saw when you booked, once the job is done. You can change this any time in Account.';
+ if(has(/season|pass|pase|vip|always clear|during the storm|active clearing|levels?\b|nivel/)){
+  const sp=PLANS_ALL.find(p=>p.id==='snow'),vp=PLANS_ALL.find(p=>p.id==='vip');
+  return 'Per storm you pick a level. Standard clears after the snow stops. Active clearing (about +'+Math.round((LV.active.mult-1)*100)+'%) works during the storm with a final pass after. VIP Always Clear (about x'+LV.vip.mult+') covers before, during and after. For the season: the Snow Season Pass is '+money(sp.price)+' for up to 12 storms, one visit per storm after the snow stops. The VIP All-Access Pass is '+money(vp.price)+' for up to 14 storms with up to 3 visits per storm. Storms beyond the limit are 20% off the regular price. Details are in Plans.';
+ }
+ if(has(/surge|dynamic|storm pric|why.*(higher|more|expensive|cost)|por qu.*(caro|mas)/)){
+  const c=snowCtx();
+  return 'Snow prices follow the live forecast: more inches means more work and a higher price. On top of that you choose a level: Standard after the storm, Active clearing during it, or VIP Always Clear.'+(c.active?' Right now: '+c.tier.label.toLowerCase()+' (about '+fmtIn(c.inches)+'), so the storm multiplier is x'+c.mult.toFixed(2)+'.':' Right now there is no snow in the forecast, so the storm multiplier is x1.00.')+' The price you see is locked when you book.';
+ }
+ if(has(/price|cost|how much|quote|cuanto|precio/)){
+  const k=Object.keys(SVC).find(k=>s.includes(k)||s.includes(SVC[k].short.toLowerCase().split(' ')[0]))||'snow';
+  const base=S.cfg.base[k]??SVC[k].base;
+  let t=SVC[k].name+' starts at '+money(base)+'.';
+  if(k==='snow'){const d=SVC.snow.addons.find(a=>a[0]==='drive'),v=SVC.snow.addons.find(a=>a[0]==='veh');t+=' The driveway adds '+money(d[2])+' and each vehicle '+money(v[2])+'.';const c=snowCtx();if(c.active)t+=' Today, with '+c.tier.label.toLowerCase()+' (about '+fmtIn(c.inches)+') the standard entryway visit is '+money(base*c.mult)+'. Active clearing and VIP cost more.'}
+  return t+' The final price depends on size and add-ons, and it is locked before you book.';
+ }
+ if(has(/area|city|cities|serve|zona|ciudad|where do you/))return "We're starting in Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights. More areas are coming soon.";
+ if(has(/guarantee|refund|not happy|garant/))return "One price before you book and one team accountable for the result. If the problem isn't resolved, we make it right.";
+ if(has(/24|open|hours|horario|available now/))return 'The app and this assistant are open 24 hours a day, every day. You can check your service and get alerts any time. Crews work to the time window on your booking.';
+ if(has(/book|reserve|schedule|how do i/))return 'Pick a service on Home, add photos if you like, choose when and where, and tap Book. Your price is locked before you pay anything.';
+ return "I can help with your service status, snow and delays, prices, pay on site and where we work. I can't answer that one yet.";
+}
+function scrollChat(focus){setTimeout(()=>{window.scrollTo(0,document.body.scrollHeight);const i=$('#chin');if(focus&&i)i.focus()},30)}
+function ensureGreeting(){if(!CH.length){CH.push({from:'bot',text:"Hi, I'm the TAZK assistant. I'm here 24 hours a day. Ask me about your service, snow and delays, prices, pay on site or where we work.",at:Date.now()});saveCH()}}
+function sendChat(text,focus){
+ text=String(text||'').trim();if(!text)return;
+ CH.push({from:'me',text,at:Date.now()});saveCH();render();scrollChat(focus);
+ setTimeout(()=>{CH.push({from:'bot',text:botAnswer(text),at:Date.now()});saveCH();render();scrollChat(focus)},600);
+}
+function viewChat(){
+ return `<div class="row between"><div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><div><h2>TAZK Assistant</h2><div class="sm muted">Automated support</div></div></div><span class="pill n"><span class="dotlive" style="color:var(--good)"></span>Online 24/7</span></div>
+ <div class="msgs" aria-live="polite">${CH.map(m=>`<div class="msg ${m.from}"><div class="bubble">${esc(m.text)}</div></div>`).join('')}</div>
+ <div class="chips">${QUICK.map(q=>`<button class="chip" data-a="ask" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+ <div class="bar"><form class="bar-in chatform" data-form="chat"><label class="sr" for="chin">Message</label><input type="text" id="chin" placeholder="Ask about your service" autocomplete="off"><button class="send" aria-label="Send">${ic('send',20)}</button></form></div>`;
+}
+function viewAlerts(){
+ const canPush='Notification' in window,perm=canPush?Notification.permission:'denied';
+ return `<div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><h2>Alerts</h2></div>
+ ${canPush&&perm==='default'?`<div class="card line"><b>Get alerts on this device</b><div class="sm muted">Allow notifications to see snow alerts and job updates while the app is open in the background.</div><button class="btn lime sm2" data-a="enpush">Allow notifications</button></div>`:''}
+ ${N.items.length?N.items.map(n=>`<div class="card al ${ui.unreadIds&&ui.unreadIds.has(n.id)?'unread':''}"><div class="row" style="align-items:flex-start"><span class="ico">${ic(n.type==='storm'?'snow':n.type==='delay'?'alert':'bolt',22)}</span><div style="min-width:0"><b>${esc(n.title)}</b><div class="sm muted" style="margin-top:2px">${esc(n.body)}</div><div class="sm muted" style="margin-top:6px">${ago(n.at)}</div></div></div></div>`).join(''):`<div class="card"><b>No alerts yet</b><div class="sm muted">Snow alerts and job updates show up here, any time of day.</div></div>`}`;
+}
+
+/* ---------- Welcome, sign up and sign in ---------- */
+function newAu(){return {step:'welcome',phone:'',email:'',find:'',nm:'',code:'',err:'',id:'',kind:'phone'}}
+const digits=s=>String(s||'').replace(/\D/g,'');
+function fmtPhone(v){const d=digits(v).slice(0,10);if(d.length<=3)return d;if(d.length<=6)return '('+d.slice(0,3)+') '+d.slice(3);return '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)}
+const focusSoon=sel=>setTimeout(()=>{const i=$(sel);if(i)i.focus()},60);
+const okEmail=e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+function flakes(n){return Array.from({length:n},(_,i)=>{const sz=3+(i*5)%5;return `<span style="left:${(i*37)%100}%;width:${sz}px;height:${sz}px;opacity:${(.5+(i%4)*.15).toFixed(2)};animation-duration:${6+(i*7)%6}s;animation-delay:-${(i*3)%9}s;--y:${(i*29)%85}"></span>`}).join('')}
+function heroHtml(){
+ const cls=ui.splashDone?(ui.heroPlayed?'done':'play'):'pre';
+ return `<div class="hero ${cls}" role="img" aria-label="Illustration: a TAZK crew member boosting a car battery on the left, and two crew members shoveling the entryway and driveway of a snowy house on the right">
+  <svg viewBox="0 0 390 280" aria-hidden="true">
+   <rect width="390" height="280" fill="#BFD7EA"/>
+   <path d="M0 150 Q80 110 170 140 T390 128 V200 H0Z" fill="#E6EFF7"/>
+   <rect x="262" y="122" width="96" height="68" fill="#F4F1EA"/>
+   <rect x="334" y="88" width="12" height="24" fill="#0B0B0B"/><rect x="332" y="84" width="16" height="6" rx="2" fill="#fff"/>
+   <polygon points="252,124 310,78 368,124" fill="#0B0B0B"/>
+   <polygon points="247,127 310,72 373,127 367,127 310,81 253,127" fill="#fff"/>
+   <rect x="298" y="150" width="20" height="40" rx="2" fill="#C8F23A"/>
+   <rect x="272" y="140" width="18" height="18" rx="2" fill="#9FB6C8"/><rect x="330" y="140" width="18" height="18" rx="2" fill="#9FB6C8"/>
+   <rect y="186" width="390" height="94" fill="#fff"/>
+   <ellipse cx="190" cy="262" rx="60" ry="10" fill="#DCE6EE"/><ellipse cx="186" cy="257" rx="54" ry="10" fill="#fff"/>
+   <ellipse cx="68" cy="256" rx="62" ry="6" fill="#DCE6EE"/>
+   <g class="car"><rect x="10" y="222" width="116" height="24" rx="7" fill="#3C4A57"/>
+    <path d="M32 222 l14-20 h46 l14 20z" fill="#3C4A57"/><path d="M40 222 l10-15 h18 v15z M72 222 v-15 h18 l10 15z" fill="#9FB6C8"/>
+    <path d="M114 222 L136 190" stroke="#2A3440" stroke-width="6" stroke-linecap="round"/>
+    <rect x="108" y="214" width="20" height="9" rx="2" fill="#1D1D1B"/><rect x="112" y="209" width="9" height="5" rx="1" fill="#C8F23A"/>
+    <rect x="120" y="228" width="8" height="6" rx="2" fill="#FFE98A"/>
+    <circle cx="38" cy="247" r="12" fill="#0B0B0B"/><circle cx="38" cy="247" r="5" fill="#CFD6DC"/>
+    <circle cx="98" cy="247" r="12" fill="#0B0B0B"/><circle cx="98" cy="247" r="5" fill="#CFD6DC"/></g>
+   <path class="spk" d="M120 196 l-8 12 h7 l-4 11 l11 -15 h-7 l4 -8z" fill="#C8F23A" stroke="#0B0B0B" stroke-width="1.5" stroke-linejoin="round"/>
+   <path d="M142 236 Q132 226 120 217" fill="none" stroke="#0B0B0B" stroke-width="3" stroke-linecap="round"/><path d="M142 236 Q134 230 114 218" fill="none" stroke="#D83A34" stroke-width="2" stroke-linecap="round"/>
+   <g transform="translate(168 262) scale(-1 1)"><g class="wk" style="animation-delay:.2s">
+    <rect x="-8" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/><rect x="1" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/>
+    <rect x="-12" y="-46" width="24" height="28" rx="7" fill="#0B0B0B"/>
+    <rect x="-12" y="-42" width="24" height="12" fill="#C8F23A"/><rect x="-12" y="-37" width="24" height="3" fill="#0B0B0B" opacity=".55"/>
+    <circle cx="0" cy="-55" r="8" fill="#E8B98F"/><path d="M-8.5 -56 a8.5 8.5 0 0 1 17 0z" fill="#0B0B0B"/><circle cx="0" cy="-65" r="3" fill="#C8F23A"/>
+    <path d="M6 -38 L20 -26" stroke="#0B0B0B" stroke-width="6" stroke-linecap="round"/>
+    <rect x="16" y="-32" width="18" height="14" rx="3" fill="#C8F23A" stroke="#0B0B0B" stroke-width="2"/><path d="M26 -30 l-4 6 h4 l-2 5 l6 -7 h-4 l2 -4z" fill="#0B0B0B"/>
+   </g></g>
+   <g class="path"><polygon points="296,190 320,190 366,280 250,280" fill="#7C8892"/><polygon points="305,190 311,190 322,280 294,280" fill="#95A0AA" opacity=".6"/></g>
+   <ellipse cx="262" cy="270" rx="22" ry="8" fill="#fff"/><ellipse cx="370" cy="262" rx="18" ry="9" fill="#fff"/>
+   <g transform="translate(268 252) scale(1 1)"><g class="wk" style="animation-delay:0s">
+    <rect x="-8" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/><rect x="1" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/>
+    <rect x="-12" y="-46" width="24" height="28" rx="7" fill="#0B0B0B"/>
+    <rect x="-12" y="-42" width="24" height="12" fill="#C8F23A"/><rect x="-12" y="-37" width="24" height="3" fill="#0B0B0B" opacity=".55"/>
+    <circle cx="0" cy="-55" r="8" fill="#E8B98F"/><path d="M-8.5 -56 a8.5 8.5 0 0 1 17 0z" fill="#0B0B0B"/><circle cx="0" cy="-65" r="3" fill="#C8F23A"/>
+    <g class="shv" style="animation-delay:0s"><path d="M6 -38 L18 -24" stroke="#0B0B0B" stroke-width="6" stroke-linecap="round"/>
+     <path d="M14 -30 L40 4" stroke="#8A6A4A" stroke-width="3" stroke-linecap="round"/>
+     <path d="M34 -2 l15 -4 l4 12 l-15 4z" fill="#C8F23A" stroke="#0B0B0B" stroke-width="2" stroke-linejoin="round"/>
+     <path d="M52 2 q8 -6 12 2 q-2 6 -10 4z" fill="#fff"/></g>
+   </g></g><g transform="translate(352 272) scale(-1 1)"><g class="wk" style="animation-delay:0.45s">
+    <rect x="-8" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/><rect x="1" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/>
+    <rect x="-12" y="-46" width="24" height="28" rx="7" fill="#0B0B0B"/>
+    <rect x="-12" y="-42" width="24" height="12" fill="#C8F23A"/><rect x="-12" y="-37" width="24" height="3" fill="#0B0B0B" opacity=".55"/>
+    <circle cx="0" cy="-55" r="8" fill="#E8B98F"/><path d="M-8.5 -56 a8.5 8.5 0 0 1 17 0z" fill="#0B0B0B"/><circle cx="0" cy="-65" r="3" fill="#C8F23A"/>
+    <g class="shv" style="animation-delay:0.45s"><path d="M6 -38 L18 -24" stroke="#0B0B0B" stroke-width="6" stroke-linecap="round"/>
+     <path d="M14 -30 L40 4" stroke="#8A6A4A" stroke-width="3" stroke-linecap="round"/>
+     <path d="M34 -2 l15 -4 l4 12 l-15 4z" fill="#C8F23A" stroke="#0B0B0B" stroke-width="2" stroke-linejoin="round"/>
+     <path d="M52 2 q8 -6 12 2 q-2 6 -10 4z" fill="#fff"/></g>
+   </g></g>
+  </svg>
+  <div class="flakes" aria-hidden="true">${flakes(26)}</div>
+  <span class="hero-badge">${ic('snow',16,2.4)} Snow removal from ${money(S.cfg.base.snow??SVC.snow.base)}</span></div>`;
+}
+function viewAuth(){
+ const au=ui.au,st=au.step;
+ const wrap=inner=>`<div class="wel">${inner}</div>`;
+ const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
+ const demo=AUTH_DEMO?'<div class="sm muted">Demo mode: no text or email is sent. Any 4-digit code works.</div>':'';
+ const back=`<div class="row" style="padding-top:max(16px,env(safe-area-inset-top,0px))"><button class="x" data-a="auback" aria-label="Back">${ic('back',20)}</button></div>`;
+ if(st==='welcome')return wrap(heroHtml()+`
+  <div class="col" style="gap:6px"><h1>Welcome to TAZK</h1><div class="muted">Life happens. We handle it.</div></div>
+  <form data-form="auth" data-act="auphone" class="col" novalidate>
+   <div class="ph-row"><span class="cc" aria-label="Country code">US +1</span><label class="sr" for="auph">Phone number</label><input type="text" id="auph" data-i="auPhone" inputmode="tel" autocomplete="tel-national" placeholder="Phone number" value="${esc(au.phone)}"></div>
+   ${err}<button class="btn">Continue</button></form>
+  <div class="sep">or</div>
+  <div class="col" style="gap:10px">
+   <button class="sbtn" data-a="ausocial" data-v="apple">Continue with Apple</button>
+   <button class="sbtn" data-a="ausocial" data-v="google">Continue with Google</button>
+   <button class="sbtn" data-a="auemail">${ic('mail',20)} Continue with Email</button></div>
+  <div class="sep">or</div>
+  <button class="linkb" data-a="aufind">${ic('search',20)} Find my account</button>
+  <div class="sm muted">By continuing you agree to receive a verification code by text. Message and data rates may apply.</div>${demo}`);
+ if(st==='email')return wrap(back+`<h1>What's your email?</h1>
+  <form data-form="auth" data-act="auemailgo" class="col" novalidate><label class="sr" for="auem">Email</label><input type="text" id="auem" data-i="auEmail" inputmode="email" autocomplete="email" placeholder="Email address" value="${esc(au.email)}">${err}<button class="btn">Continue</button></form>`);
+ if(st==='find')return wrap(back+`<h1>Find my account</h1><div class="muted">Enter the phone number or email you used before.</div>
+  <form data-form="auth" data-act="aufindgo" class="col" novalidate><label class="sr" for="aufd">Phone or email</label><input type="text" id="aufd" data-i="auFind" autocomplete="username" placeholder="Phone number or email" value="${esc(au.find)}">${err}<button class="btn">Find account</button></form>`);
+ if(st==='code'){
+  const to=au.kind==='phone'?'+1 '+fmtPhone(au.id):au.id;
+  return wrap(back+`<h1>Enter the 4-digit code</h1><div class="muted">Sent to ${esc(to)}</div>
+   <form data-form="auth" data-act="auverify" class="col" novalidate><label class="sr" for="aucode">Verification code</label><input type="text" id="aucode" class="otp" data-i="auCode" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000" value="${esc(au.code)}">${err}<button class="btn">Verify</button></form>
+   <button class="linkb" data-a="auresend">Resend code</button>${demo}`);
+ }
+ return wrap(`<div style="padding-top:max(32px,env(safe-area-inset-top,0px))"></div><h1>What's your name?</h1><div class="muted">So your crew knows who to look for.</div>
+  <form data-form="auth" data-act="auname" class="col" novalidate><label class="sr" for="aunm">Your name</label><input type="text" id="aunm" data-i="auName" autocomplete="name" placeholder="Full name" value="${esc(au.nm)}">${err}<button class="btn">Done</button></form>
+  <button class="linkb" data-a="auskip">Skip for now</button>`);
+}
+function verifyCode(){
+ const au=ui.au;
+ if(digits(au.code).length!==4){au.err='Enter the 4-digit code.';render();return}
+ signIn(au.kind,au.id);
+}
+function signIn(kind,id){
+ if(kind==='phone'&&id)A.phone=fmtPhone(id);
+ if(kind==='email'&&id)A.email=id;
+ A.signedIn=true;saveA();
+ ui.au=newAu();
+ if(!A.name)ui.au.step='name';
+ render();window.scrollTo(0,0);
+ if(ui.au.step==='name')focusSoon('#aunm');
+}
+function cityOpts(sel){return Object.keys(ZONES).map(z=>`<option value="${z}" ${z===sel?'selected':''}>${z}</option>`).join('')+`<option value="__other" ${sel==='__other'?'selected':''}>Somewhere else</option>`}
+function detectCity(addr){
+ const s=String(addr||'').trim();if(!s)return null;
+ let best=null;
+ Object.keys(ZONES).concat(NEARBY).forEach(c=>{
+  const re=new RegExp('(^|[\\s,])'+c.replace(/ /g,'\\s+')+'(?:,?\\s*(?:il|illinois))?(?:,?\\s*\\d{5}(?:-\\d{4})?)?\\s*$','i');
+  if(re.test(s)&&(!best||c.length>best.length))best=c});
+ if(!best)return null;
+ return ZONES[best]?{zone:best,other:''}:{zone:'__other',other:best};
+}
+function outBox(city,id){const c=String(city||'').trim();
+ return `<div id="${id}" class="card line" style="background:var(--bg)" role="status"><b>${c?'TAZK is not available in '+esc(c)+' yet':'TAZK is not available in this area yet'}</b>
+ <div class="sm muted">Coming soon. Right now we serve Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights.</div></div>`}
+function avatarHtml(sz){
+ if(A.photo)return `<img class="avatar ${sz||''}" src="${A.photo}" alt="">`;
+ const ini=(A.name||'').trim().split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+ return `<span class="avatar ${sz||''}">${ini||ic('user',sz==='lg'?36:20)}</span>`;
+}
+function payOpts(sel,act){
+ const o=[];
+ if(PAY_ON_SITE)o.push(['onsite','cash','Pay on site','Pay your operator when the job is done. Nothing due today.']);
+ o.push(['card','card','Card in the app','Pay when you book. Demo: nothing is charged.']);
+ return `<div class="col" style="gap:8px">${o.map(x=>`<button class="pay ${sel===x[0]?'on':''}" aria-pressed="${sel===x[0]}" data-a="${act}" data-v="${x[0]}"><span class="ico">${ic(x[1],22)}</span><span style="min-width:0"><b>${x[2]}</b><br><span class="sm muted">${x[3]}</span></span><i class="rad"></i></button>`).join('')}</div>`;
+}
+function resizePhoto(file,cb){
+ const url=URL.createObjectURL(file),im=new Image();
+ im.onload=()=>{try{const s=256,c=document.createElement('canvas');c.width=c.height=s;const x=c.getContext('2d');
+  const m=Math.min(im.width,im.height),sx=(im.width-m)/2,sy=(im.height-m)/2;x.drawImage(im,sx,sy,m,m,0,0,s,s);
+  URL.revokeObjectURL(url);cb(c.toDataURL('image/jpeg',.82))}catch(e){cb(null)}};
+ im.onerror=()=>{URL.revokeObjectURL(url);cb(null)};im.src=url;
+}
+function viewAccount(){
+ const tg=(f,l,s)=>`<div class="row between" style="min-height:52px;gap:12px"><div style="min-width:0"><b>${l}</b>${s?`<div class="sm muted">${s}</div>`:''}</div><button class="switch" role="switch" aria-checked="${!!A[f]}" aria-label="${l}" data-a="tgl" data-f="${f}"></button></div>`;
+ const place=A.city==='__other'?(A.otherCity||'Other area'):A.city;
+ return `<h1>Account</h1>
+ <section class="card"><div class="row" style="gap:14px">${avatarHtml('lg')}<div style="min-width:0"><div class="b" style="font-size:20px;overflow-wrap:anywhere">${esc(A.name||'Your name')}</div><div class="sm muted">${esc(place)}, IL</div></div></div>
+  <input id="pf" type="file" accept="image/*" hidden>
+  <div class="row wrap"><label class="btn ghost sm2" for="pf" style="cursor:pointer">${ic('camera',18)} ${A.photo?'Change photo':'Add photo'}</label>${A.photo?`<button class="btn ghost sm2" data-a="rmphoto">Remove photo</button>`:''}</div>
+  <label class="lab" for="an">Name</label><input type="text" id="an" data-f="name" value="${esc(A.name)}" autocomplete="name" placeholder="Your full name">
+  <label class="lab" for="ap">Phone</label><input type="text" id="ap" data-f="phone" value="${esc(A.phone)}" inputmode="tel" autocomplete="tel" placeholder="Phone number">
+  <label class="lab" for="ae">Email</label><input type="text" id="ae" data-f="email" value="${esc(A.email)}" inputmode="email" autocomplete="email" placeholder="Email address"></section>
+ <section class="card"><h3>Primary address</h3><div class="sm muted">We fill this in every time you book.</div>
+  <label class="sr" for="aa">Street address</label><input type="text" id="aa" data-i="aaddress" value="${esc(A.address)}" autocomplete="street-address" placeholder="Street address and unit">
+  <label class="sr" for="ac">City</label><select id="ac" data-c="acity">${cityOpts(A.city)}</select>
+  ${A.city==='__other'?`<label class="sr" for="ao">Your city or ZIP</label><input type="text" id="ao" data-i="aother" data-msg="aomsg" value="${esc(A.otherCity)}" placeholder="Your city or ZIP code">${outBox(A.otherCity,'aomsg')}`:''}</section>
+ <section class="card"><h3>Payment</h3>${payOpts(A.pay,'apay')}</section>
+ <section class="card"><h3>Notifications</h3>${tg('push','Push notifications','Job updates and arrival alerts')}${tg('sms','Text messages','When your operator is on the way')}${tg('mail','Email receipts','')}${tg('promo','Offers and winter reminders','')}</section>
+ <section class="card"><h3>Appearance</h3><div class="chips">${[['system','System'],['light','Light'],['dark','Dark']].map(t=>`<button class="chip ${A.theme===t[0]?'on':''}" aria-pressed="${A.theme===t[0]}" data-a="theme" data-v="${t[0]}">${t[1]}</button>`).join('')}</div></section>
+ <section class="card"><h3>Help</h3>
+  <button class="btn ghost" data-a="chat">${ic('chat',18)} Chat with TAZK support, 24/7</button>
+  <details class="faq"><summary>How does pay on site work?</summary><div class="sm muted">You book without entering a card. The price you see when you book is the price you pay your operator when the job is done.</div></details>
+  <details class="faq"><summary>Where is TAZK available?</summary><div class="sm muted">Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights. More areas are coming soon.</div></details>
+  <details class="faq"><summary>What is the TAZK Guarantee?</summary><div class="sm muted">One price before you book and one team accountable for the result. If the problem is not resolved, we make it right.</div></details></section>
+ ${DEMO_TOOLS?`<section class="card"><h3>Demo: storm preview</h3><div class="sm muted">Preview the snow alerts, delay notice and storm pricing without waiting for real snow.</div><div class="chips">${[['off','Real forecast'],['light','Light snow'],['snow','Snow tomorrow'],['heavy','Heavy storm'],['during','Snowing now'],['after','Just ended']].map(t=>`<button class="chip ${A.sim===t[0]?'on':''}" aria-pressed="${A.sim===t[0]}" data-a="sim" data-v="${t[0]}">${t[1]}</button>`).join('')}</div></section>`:''}
+ <section class="card"><h3>Manage account</h3>
+  ${instRow()}
+  <button class="btn ghost" data-a="signout">Sign out</button>
+  ${ui.delAsk?`<div class="sm">This deletes your profile, address and bookings saved on this device.</div><div class="row wrap"><button class="btn ghost sm2" data-a="delno">Keep my account</button><button class="btn ghost sm2" style="color:var(--crit)" data-a="delyes">Delete everything</button></div>`:`<button class="btn ghost" data-a="delask">Delete my account</button>`}</section>
+ <div class="sm muted" style="text-align:center">TAZK! Life happens. We handle it.</div>`;
+}
+function snowHero(){
+ const fl=Array.from({length:28},(_,i)=>{const sz=3+(i*5)%5;return `<span style="left:${(i*37)%100}%;width:${sz}px;height:${sz}px;opacity:${(.45+(i%4)*.15).toFixed(2)};animation-duration:${6+(i*7)%6}s;animation-delay:-${(i*3)%9}s;--y:${(i*29)%85}"></span>`}).join('');
+ return `<section class="snowhero" aria-label="Snow removal, featured">
+  <div class="flakes" aria-hidden="true">${fl}</div>
+  <div class="snow-in">
+   <span class="pill"><span class="dotlive"></span>${esc(storm()?'Snow '+storm().day:'Winter is here')}</span>
+   <div class="snow-row"><span class="snow-ico">${ic('snow',30,2)}</span><h2 class="sh">Snow removal</h2></div>
+   <div class="snow-sub">Your entryway cleared from ${money((S.cfg.base.snow??SVC.snow.base)*snowMult())}. Add the driveway and your car in one tap.</div>
+   <div class="snow-sub sm">Choose Standard after the storm, Active clearing during it, or VIP Always Clear.</div>
+   ${snowNote()?`<div class="snow-sub sm">${esc(snowNote())}</div>`:''}
+   <button class="btn lime" data-a="snow" data-v="drive">Book entryway + driveway</button>
+   <div class="snow-links"><button class="linkbtn" data-a="snow" data-v="entry">Entryway only</button><button class="linkbtn" data-a="tab" data-t="plans">Season pass</button></div>
+  </div></section>`;
+}
+function batteryCard(){
+ return `<section class="battcard" aria-label="Battery boost, featured">
+  <div class="batt-row"><span class="batt-ico">${ic('bolt',28,2.2)}</span><div><h2 class="sh">Battery boost</h2><div class="batt-sub">Car will not start? We come to you and get you going.</div></div></div>
+  <div class="batt-foot"><span class="batt-price">from ${money(S.cfg.base.battery??SVC.battery.base)}</span><button class="btn" data-a="addsvc" data-s="battery">Book a boost</button></div>
+ </section>`;
+}
+function viewHome(){
+ const open=orders().filter(o=>o.some(j=>j.status!=='done'));
+ return `
+ <section class="col" style="gap:14px">
+  <div class="tagline"><b>TAZK!</b> Life happens. We handle it.</div>
+  <h1>What can we<br>handle today?</h1>
+  <div class="row wrap" style="gap:8px"><span class="pill n">${ic('pin',14)} ${esc((A.city==='__other'?'DuPage County':A.city)+', IL')}</span><span class="pill n"><span class="dotlive" style="color:var(--good)"></span>App and support open 24/7</span></div>
+ </section>
+ ${stormCard()}
+ ${open.map(o=>`<button class="card inv" style="border:0;text-align:left" data-a="track" data-o="${o[0].order}">
+   <div class="row between"><span class="pill"><span class="dotlive"></span>In progress</span><span class="sm muted">${o.length} job${o.length>1?'s':''}</span></div>
+   <div class="b" style="font-size:17px">${o.map(j=>SVC[j.svc].short).join(' + ')}</div>
+   <div class="sm muted">${STATUS[o.find(j=>j.status!=='done').status]}. Tap to follow.</div></button>`).join('')}
+ <section class="col"><h2>Services</h2>
+  ${snowHero()}
+  ${batteryCard()}
+  <div class="grid">${Object.keys(SVC).filter(k=>k!=='snow'&&k!=='battery').sort((a,b)=>SVC_OFF.includes(a)-SVC_OFF.includes(b)).map(k=>SVC_OFF.includes(k)
+   ?`<div class="tile off" role="group" aria-label="${esc(SVC[k].name)}, coming soon">${ic(SVC[k].icon,26)}<span><b>${SVC[k].short}</b><br><span class="sm">Coming soon</span></span></div>`
+   :`<button class="tile" data-a="addsvc" data-s="${k}">${ic(SVC[k].icon,26)}<span><b>${SVC[k].short}</b><br><span class="sm">from ${money(S.cfg.base[k]??SVC[k].base)}</span></span></button>`).join('')}</div>
+ </section>
+ <section class="card line"><div class="row">${ic('shield',26)}<div><b>The TAZK Guarantee</b><div class="sm muted">One price before you book. One team accountable for the result. If it is not resolved, we make it right.</div></div></div></section>`;
+}
+
+function itemCard(it,i){
+ const s=SVC[it.svc];
+ return `<div class="card">
+  <div class="row between"><div class="row"><span class="ico">${ic(s.icon)}</span><div><b>${s.name}</b><div class="sm muted">${s.blurb}</div></div></div>
+   <button class="x" data-a="rm" data-i="${i}" aria-label="Remove ${esc(s.name)}">${ic('minus',18)}</button></div>
+  ${s.sizes&&it.svc==='snow'?`<div><div class="lab" style="margin-bottom:6px">Service level</div><div class="sm" style="margin-bottom:10px">${snowCtx().active?'Snowfall set by the live forecast: about '+fmtIn(snowCtx().inches)+'.':'No snow in the forecast right now. The price follows the forecast once snow is on the way.'}</div>
+   <div class="lvls" role="radiogroup" aria-label="Service level">${Object.keys(LV).map(k=>{const L=LV[k],ok=lvlOk(k),on=ok&&(it.lvl||'standard')===k;return `<button class="lvl ${on?'on':''}" role="radio" aria-checked="${on}" ${ok?'':'disabled'} data-a="lvl" data-i="${i}" data-k="${k}"><span class="lvl-h"><b>${L.label}</b><span class="lvl-p">${money(lvlPrice(it,k))}</span></span><span class="lvl-t">${L.tag}</span><span class="sm">${ok?L.visits:'The storm has ended. Standard clears what is left.'}</span></button>`}).join('')}</div></div>`:s.sizes?`<div><div class="lab" style="margin-bottom:8px">${s.sizeLabel}</div><div class="chips">${s.sizes.map((z,k)=>`<button class="chip ${it.size===k?'on':''}" aria-pressed="${it.size===k}" data-a="size" data-i="${i}" data-k="${k}">${z[0]}</button>`).join('')}</div></div>`:''}
+  ${s.addons.length?`<div class="col" style="gap:8px"><div class="lab">Add-ons</div>${s.addons.map(a=>{
+    const q=it.add[a[0]]||0;
+    return `<div class="addon"><span>${a[1]} <span class="muted sm">+${money(a[2])}${a[3]?' each':''}</span></span>
+     ${a[3]?`<span class="stepper-q"><button data-a="qty" data-i="${i}" data-id="${a[0]}" data-d="-1" aria-label="Fewer">${ic('minus',16)}</button><b class="num" style="min-width:20px;text-align:center">${q}</b><button data-a="qty" data-i="${i}" data-id="${a[0]}" data-d="1" aria-label="More">${ic('plus',16)}</button></span>`
+     :`<button class="tog ${q?'on':''}" aria-pressed="${!!q}" data-a="tog" data-i="${i}" data-id="${a[0]}">${q?ic('check',16,3):'Add'}</button>`}</div>`}).join('')}</div>`:''}
+  <div class="row between"><span class="muted">Service subtotal</span><b class="num">${money(itemPrice(it))}</b></div>
+ </div>`;
+}
+
+function stormPriceCard(q){
+ const c=q.sc,P=SNOW_PRICING;
+ if(!q.lines.some(l=>l.it.svc==='snow')||(!c.active&&q.lvl==='standard'))return '';
+ const L=P.levels[q.lvl],raw=(c.active?c.mult:1)*L.mult,comb=Math.min(P.cap,raw),pct=Math.round((comb-1)*100);
+ const parts=(c.active?c.parts:[]).concat(L.mult!==1?[{label:L.label+' ('+L.tag.toLowerCase()+')',mult:L.mult}]:[]);
+ return `<section class="card sp" aria-label="Snow pricing">
+  <div class="row between"><b>Snow pricing today</b><span class="pill">${pct===0?'standard price':'+'+pct+'%'}</span></div>
+  ${parts.map(p=>`<div class="row between sm"><span class="muted">${esc(p.label)}</span><span class="num">x${p.mult.toFixed(2)}</span></div>`).join('')}
+  ${raw>P.cap?'<div class="sm muted">Capped at x'+P.cap.toFixed(2)+' so you never pay more than that.</div>':''}
+  <div class="sm muted">The price follows the live forecast and the service level you pick. It is locked when you book.</div>
+ </section>`;
+}
+function viewQuote(){
+ const d=ui.draft,q=quote(d),out=d.zone==='__other';
+ return `
+ <div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><h2>Your quote</h2></div>
+ ${d.items.map(itemCard).join('')}
+ <button class="btn ghost" data-a="home">${ic('plus',18)} Add another service</button>
+ <section class="card">
+  <div class="lab">Where and when</div>
+  <label class="sr" for="zone">City</label>
+  <select id="zone" data-c="zone">${cityOpts(d.zone)}</select>
+  <label class="sr" for="addr">Street address</label>
+  <input type="text" id="addr" data-i="address" placeholder="Street address and unit" value="${esc(d.address)}" autocomplete="street-address">
+  ${d.zone==='__other'?`<label class="sr" for="oc">Your city or ZIP</label><input type="text" id="oc" data-i="otherCity" data-msg="ocmsg" placeholder="Your city or ZIP code" value="${esc(d.otherCity)}">${outBox(d.otherCity,'ocmsg')}`:''}
+  ${d.items.some(i=>i.svc==='snow')?`<div class="row" style="gap:12px;align-items:flex-start;margin:6px 0"><span class="ico">${ic('snow')}</span><div><b>Snow removal: your next storm</b><div class="sm muted">${esc(nextStormText(d))}</div></div></div>`:''}
+  ${d.items.some(i=>i.svc!=='snow')?`${d.items.some(i=>i.svc==='snow')?'<div class="lab" style="margin-top:6px">Other services</div>':''}<div class="chips">${[['asap','ASAP, +25%'],['today','Today, +10%'],['tomorrow','Tomorrow'],['date','Pick a day']].map(w=>`<button class="chip ${d.when===w[0]?'on':''}" aria-pressed="${d.when===w[0]}" data-a="when" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
+  ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" value="${esc(d.date)}">`:''}`:''}
+  <label class="sr" for="notes">Notes</label>
+  <input type="text" id="notes" data-i="notes" placeholder="Notes for the crew (gate code, parking)" value="${esc(d.notes)}">
+ </section>
+ <section class="card">
+  <div class="lab">Photos</div>
+  <input id="ph" type="file" accept="image/*" multiple hidden>
+  <label class="drop" for="ph">${ic('camera',22)} Add photos</label>
+  ${d.photos.length?`<div class="thumbs">${d.photos.map(u=>`<img src="${u}" alt="Uploaded photo">`).join('')}</div>`:''}
+  <div class="sm muted">Photos go to the crew and dispatcher so the price is confirmed before anyone arrives.</div>
+ </section>
+ <section class="card"><div class="lab">Payment</div>${payOpts(d.pay,'qpay')}</section>
+ ${stormPriceCard(q)}
+ <section class="card inv">
+  <div class="row between"><span class="muted">Services</span><span class="num">${money(q.sub)}</span></div>
+  ${q.zoneFee?`<div class="row between"><span class="muted">Service area</span><span class="num">${money(q.zoneFee)}</span></div>`:''}
+  ${q.storm?`<div class="row between"><span class="muted">Storm pricing</span><span class="num">${money(q.storm)}</span></div>`:''}
+  ${q.level?`<div class="row between"><span class="muted">${esc(SNOW_PRICING.levels[q.lvl].label)}</span><span class="num">${money(q.level)}</span></div>`:''}
+  ${q.rush?`<div class="row between"><span class="muted">Rush fee</span><span class="num">${money(q.rush)}</span></div>`:''}
+  <div class="row between" style="font-size:20px"><b>Total, price locked</b><b class="num">${money(q.total)}</b></div>
+ </section>
+ ${d.err?`<div class="err" role="alert">${esc(d.err)}</div>`:''}
+ <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out?'disabled':''}>${out?'Not available in your area yet':'Book now for '+money(q.total)}</button>
+  <div class="sm muted" style="text-align:center">${d.pay==='onsite'?'Pay your operator on site. Nothing due today.':'Demo mode, no card is charged'}</div></div></div>`;
+}
+
+function mapSvg(j){
+ const pts=[[26,150],[26,92],[170,92],[170,40],[330,40]];
+ let L=0;const seg=[];for(let i=1;i<pts.length;i++){const l=Math.abs(pts[i][0]-pts[i-1][0])+Math.abs(pts[i][1]-pts[i-1][1]);seg.push(l);L+=l}
+ let t=prog(j)*L,k=0;while(k<seg.length-1&&t>seg[k]){t-=seg[k];k++}
+ const a=pts[k],b=pts[k+1],f=seg[k]?t/seg[k]:0;const x=a[0]+(b[0]-a[0])*f,y=a[1]+(b[1]-a[1])*f;
+ return `<svg class="map" viewBox="0 0 360 180" role="img" aria-label="Map: the operator's route to your address">
+  <rect width="360" height="180" rx="14" fill="var(--map-bg)"/><rect x="215" y="8" width="120" height="60" rx="8" fill="var(--map-park)"/>
+  <g fill="var(--map-road)"><rect x="0" y="86" width="360" height="12"/><rect x="0" y="34" width="360" height="12"/><rect x="0" y="140" width="360" height="12"/><rect x="20" y="0" width="12" height="180"/><rect x="164" y="0" width="12" height="180"/><rect x="290" y="0" width="12" height="180"/></g>
+  <polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="330" cy="40" r="10" fill="var(--ink)"/><circle cx="330" cy="40" r="3.5" fill="var(--bg)"/>
+  <circle cx="${x}" cy="${y}" r="13" fill="var(--lime)" stroke="var(--ink)" stroke-width="3"/></svg>`;
+}
+
+function stepsFor(j){
+ const idx={dispatching:0,nopro:0,offered:0,enroute:2,working:3,done:4}[j.status];
+ const labels=['Booked, price locked','Operator assigned','On the way','Working on it','Done, you are all set'];
+ return `<div class="steps">${labels.map((l,i)=>{
+  const done=i<idx||(j.status==='done'&&i<=4);const cur=!done&&(i===idx||(i===1&&idx===0&&false));
+  const st=j.status==='done'?'done':(i<idx?'done':(i===idx?'cur':''));
+  return `<div class="step ${st}"><i>${st==='done'?ic('check',12,3.4):''}</i>${l}</div>`}).join('')}</div>`;
+}
+
+function jobCard(j){
+ const s=SVC[j.svc],p=provOf(j.provider);
+ const live=['enroute','working'].includes(j.status);
+ const eta=Math.max(1,Math.round(((j.dist||1)*4+3)*(1-prog(j))));
+ return `<section class="card">
+  <div class="row between"><div class="row"><span class="ico">${ic(s.icon)}</span><div><b>${s.name}</b><div class="sm muted">${esc(j.sizeLabel)}${j.extras?' · '+esc(j.extras):''}</div></div></div><b class="num">${money(j.price)}</b></div>
+  <div class="row between wrap"><span class="pill ${j.status==='done'?'ok':''}">${live||j.status==='dispatching'||j.status==='offered'?'<span class="dotlive"></span>':''}${STATUS[j.status]}</span>
+   ${j.status==='enroute'?`<b>Arriving in about ${eta} min</b>`:`<span class="sm muted">${esc(j.whenText)} · ${esc(j.zone)}</span>`}</div>
+  ${live?mapSvg(j):''}
+  ${p&&j.status!=='dispatching'&&j.status!=='offered'?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><b>${esc(p.name)}</b><div class="sm muted">${p.rating.toFixed(1)} rating · ${p.type==='staff'?'TAZK crew':'Partner pro'}</div></div></div>`:''}
+  ${j.why&&j.status!=='dispatching'?`<div class="sm muted">Why this operator: ${esc(j.why)}</div>`:''}
+  ${j.status==='nopro'?`<div class="sm muted">No operator was free for this slot. A TAZK dispatcher is assigning one by hand and will confirm.</div>`:''}
+  ${delayNote(j)}
+  ${stepsFor(j)}
+  ${j.pay?`<div class="row sm">${ic(j.pay==='onsite'?'cash':'card',18)}<span class="muted">${j.pay==='onsite'?'Pay on site: you pay your operator '+money(j.price)+' when the job is done.':'Card in the app. Demo: nothing is charged.'}</span></div>`:''}
+  ${j.status==='done'?`<div class="col" style="gap:8px"><div class="lab">${j.rating?'Your rating':'Rate this job'}</div>
+   <div class="stars">${[1,2,3,4,5].map(n=>`<button class="${j.rating>=n?'on':''}" data-a="rate" data-j="${j.id}" data-n="${n}" aria-label="${n} star${n>1?'s':''}">${ic('star',22)}</button>`).join('')}</div>
+   ${j.rating?'<div class="sm muted">Thanks, your review helps us keep quality high.</div>':''}</div>`:''}
+ </section>`;
+}
+
+function viewTrack(){
+ const js=S.jobs.filter(j=>j.order===ui.order);
+ if(!js.length){ui.screen='home';return viewHome()}
+ const total=js.reduce((a,j)=>a+j.price,0);
+ return `<div class="row"><button class="x" data-a="${ui.tab==='activity'?'tabact':'home'}" aria-label="Back">${ic('back',20)}</button><h2>Order tracking</h2></div>
+ <div class="sm muted">${js.length} job${js.length>1?'s':''} · ${money(total)} total · one team coordinating everything</div>
+ ${js.map(jobCard).join('')}
+ <section class="card line"><div class="row">${ic('shield',24)}<div class="sm"><b>TAZK Guarantee.</b> Not resolved? We make it right.</div></div></section>`;
+}
+
+function viewActivity(){
+ const os=orders();
+ return `<h1>Activity</h1>${os.length?os.map(o=>{
+  const done=o.every(j=>j.status==='done');
+  return `<button class="card" style="border:0;text-align:left" data-a="track" data-o="${o[0].order}">
+   <div class="row between"><b>${o.map(j=>SVC[j.svc].short).join(' + ')}</b><b class="num">${money(o.reduce((a,j)=>a+j.price,0))}</b></div>
+   <div class="row between"><span class="pill ${done?'ok':''}">${done?'Completed':'In progress'}</span><span class="sm muted">${new Date(o[0].created).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></div></button>`}).join('')
+  :`<div class="card"><b>No jobs yet</b><div class="sm muted">Book your first service and it will show up here with live tracking.</div><button class="btn" data-a="home">Browse services</button></div>`}`;
+}
+
+function viewPlans(){
+ return `<h1>Plans</h1><div class="sm muted">Prepay or subscribe and get priority when the weather turns.</div>
+ ${PLANS.map(p=>{const has=S.plans.some(x=>x.planId===p.id),lime=p.id==='snow',dark=p.id==='vip';
+  const st=lime?'background:var(--lime);color:var(--on-lime)':dark?'background:#0B0B0B;color:#fff':'';
+  const btn=lime?'background:#0B0B0B;color:#fff':dark?'background:#C8F23A;color:#0B0B0B':'';
+  return `<section class="card ${lime||dark?'':'line'}" ${st?`style="${st}"`:''}>
+   <div class="row between"><h3 style="margin:0">${p.name}</h3><b class="num" style="font-size:20px">${money(p.price)}</b></div>
+   <div class="sm" style="opacity:.8">${p.per}</div><div>${p.desc}</div>
+   ${p.incl?`<ul class="inc">${p.incl.map(t=>`<li>${t}</li>`).join('')}</ul>`:''}
+   ${p.rules?`<details class="rules" open><summary>The rules, in plain words</summary><ul class="inc">${p.rules.map(t=>`<li>${t}</li>`).join('')}</ul></details>`:''}
+   <button class="btn ${has?'ghost':''}" ${has?'disabled':''} data-a="plan" data-p="${p.id}" ${btn&&!has?`style="${btn}"`:''}>${has?'Subscribed':'Get this plan'}</button></section>`}).join('')}`;
+}
+
+/* ---------- Render ---------- */
+function render(){
+ if(!A.signedIn||ui.au.step==='name'){$('#app').innerHTML=viewAuth();return}
+ let view='';
+ if(ui.screen==='quote'&&ui.draft.items.length)view=viewQuote();
+ else if(ui.screen==='track')view=viewTrack();
+ else if(ui.screen==='alerts')view=viewAlerts();
+ else if(ui.screen==='chat')view=viewChat();
+ else if(ui.tab==='activity')view=viewActivity();
+ else if(ui.tab==='plans')view=viewPlans();
+ else if(ui.tab==='account')view=viewAccount();
+ else view=viewHome();
+ const showTabs=ui.screen!=='quote'&&ui.screen!=='chat';
+ $('#app').innerHTML=`
+ <header class="top"><div class="top-in"><div class="brand">TAZK<b class="bang">!</b></div>
+  <div class="row" style="gap:2px">
+  <button class="hb" data-a="alerts" aria-label="Alerts${unreadCount()?', '+unreadCount()+' new':''}">${ic('bell',22)}${unreadCount()?`<span class="badge">${unreadCount()}</span>`:''}</button>
+  <button class="hb" data-a="chat" aria-label="Support chat">${ic('chat',22)}</button>
+  <button class="hb" data-a="tab" data-t="account" aria-label="Account">${avatarHtml('sm')}</button></div></div></header>
+ <main>${view}</main>
+ ${showTabs?`<nav class="bar" aria-label="Main"><div class="tabs">${[['home','Home','home'],['activity','Activity','clock'],['plans','Plans','cal'],['account','Account','user']].map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]&&ui.screen!=='track'?'aria-current="page"':''}>${ic(t[2],24)}${t[1]}</button>`).join('')}</div></nav>`:''}`;
+}
+let toastT;
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>{t.hidden=true},2600)}
+const typing=()=>{const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&a.type!=='checkbox'};
+
+/* ---------- Actions ---------- */
+function addItem(svc,pre){
+ if(SVC_OFF.includes(svc)){toast((SVC[svc]?SVC[svc].name:'This service')+' is coming soon.');return}
+ const d=ui.draft;
+ if(!d.items.length){d.zone=A.city;d.otherCity=A.otherCity;d.address=A.address;d.pay=A.pay}
+ if(!d.items.some(i=>i.svc===svc))d.items.push(pre||{svc,size:0,add:{}});
+ if(d.items.length===1&&svc==='battery')d.when='asap';
+ ui.screen='quote';render();window.scrollTo(0,0);
+}
+function book(){
+ const d=ui.draft;
+ if(d.zone==='__other'){d.err='TAZK is not available in your area yet. It is coming soon.';render();return}
+ if(!d.address.trim()){d.err='Add the street address so the operator can find you.';render();return}
+ if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
+ const q=quote(d),order='o'+Date.now(),wt=whenText(d);
+ q.lines.forEach((l,i)=>{
+  const s=SVC[l.it.svc];
+  const extras=s.addons.filter(a=>l.it.add[a[0]]).map(a=>a[1]+(a[3]&&l.it.add[a[0]]>1?' x'+l.it.add[a[0]]:'')).join(', ');
+  S.jobs.push({id:'j'+Date.now()+i,order,svc:l.it.svc,sizeLabel:l.it.svc==='snow'?SNOW_PRICING.levels[l.lvl].label+' · '+(q.sc.active?fmtIn(q.sc.inches)+' forecast':'no snow forecast'):s.sizes?s.sizes[l.it.size][0]:'',extras,price:l.price,zone:d.zone,address:d.address.trim(),
+   whenText:l.it.svc==='snow'?snowWhen(q.sc):wt,status:'dispatching',t:Date.now(),provider:null,created:Date.now(),mine:true,photos:d.photos.length,notes:d.notes,pay:d.pay,declined:[],storm:l.it.svc==='snow'?{mult:q.sc.active?q.sc.mult:1,tier:q.sc.active?q.sc.tier.label:'No snow forecast',phase:q.sc.phase,inches:Math.round(q.sc.inches*10)/10,lvl:l.lvl}:null});
+ });
+ save();ui.order=order;ui.screen='track';ui.draft=newDraft();ui.aiText='';ui.aiMsg='';render();window.scrollTo(0,0);toast('Booked. Finding your operator.');setTimeout(maybeInstall,2500);
+}
+
+/* ---------- Add to home screen ---------- */
+const INST_KEY='tazk-install-v1';
+let instDef=null,instTimer=null;
+const instRead=()=>{try{return JSON.parse(localStorage.getItem(INST_KEY))||{}}catch(e){return{}}};
+const instWrite=o=>{try{localStorage.setItem(INST_KEY,JSON.stringify(Object.assign(instRead(),o)))}catch(e){}};
+const isStandalone=()=>{try{return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}catch(e){return false}};
+const instPlat=()=>{const u=navigator.userAgent||'';if(/iPad|iPhone|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return 'ios';if(/Android/.test(u))return 'android';return 'other'};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instDef=e});
+window.addEventListener('appinstalled',()=>{instWrite({done:true});instHide()});
+function maybeInstall(){
+ const r=instRead();
+ if(isStandalone()||r.done||instPlat()==='other')return;
+ if(r.later&&Date.now()-r.later<3*864e5)return;
+ if((r.shown||0)>=3)return;
+ instWrite({shown:(r.shown||0)+1});instShow()
+}
+function instHtml(){
+ const p=instPlat(),ios=p==='ios',canNative=p==='android'&&!!instDef;
+ const rows=ios?['Copy','Add to Home Screen','Add Bookmark']:['Add to Home screen','Install app','Share'];
+ const hl=ios?1:1;
+ let steps,cycle,main,alt;
+ if(p==='other'){steps=[];cycle=[];main='<button class="btn lime" data-a="instok">Got it</button>';alt=''}
+ else if(ios){
+  steps=[[1,'Tap <b>Share</b> in the bar at the bottom of Safari.'],[2,'Scroll down and tap <b>Add to Home Screen</b>.'],[3,'Tap <b>Add</b>. TAZK is now one tap away.']];cycle=[1,2,3];
+  main='<button class="btn lime" data-a="instok">Got it</button>';alt='<button class="linkb" data-a="instlater">Maybe later</button>'}
+ else if(canNative){
+  steps=[[2,'Tap <b>Install</b> below and confirm.'],[3,'Open TAZK from your home screen.']];cycle=[2,3];
+  main='<button class="btn lime" data-a="instgo">Install TAZK</button>';alt='<button class="linkb" data-a="instlater">Maybe later</button>'}
+ else{
+  steps=[[2,'Open the <b>⋮</b> menu in Chrome, then tap <b>Install app</b> or <b>Add to Home screen</b>.'],[3,'Open TAZK from your home screen.']];cycle=[2,3];
+  main='<button class="btn lime" data-a="instok">Got it</button>';alt='<button class="linkb" data-a="instlater">Maybe later</button>'}
+ const mock=p==='other'?'':`<div class="ph" aria-hidden="true"><div class="ph-scr">
+   <div class="ph-app"><b>TAZK<i>!</i></b><span></span><span style="width:58%"></span><span style="width:78%"></span></div>
+   <div class="ph-bar"><u></u><u></u><u class="shr"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#0A84FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></u><u></u><u></u></div>
+   <div class="ph-tap"></div>
+   <div class="ph-sheet"><div>${rows[0]}</div><div class="hl">${rows[hl]}</div><div>${rows[2]}</div></div>
+   <div class="ph-home"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><div class="mw"><span class="me">!</span><em>TAZK</em></div><i></i><i></i><i></i><i></i><i></i></div>
+  </div></div>`;
+ const list=steps.length?`<ol class="inst-st">${steps.map(s=>`<li data-n="${s[0]}"><span>${s[1]}</span></li>`).join('')}</ol>`:'<div class="muted">Open TAZK on your phone, then add it to your home screen from the browser menu.</div>';
+ return {html:`<div class="inst-bg" data-a="instlater"></div>
+  <div class="inst-sh" role="dialog" aria-modal="true" aria-labelledby="inst-t" data-step="${cycle[0]||1}">
+   <h2 id="inst-t" style="margin:0">Keep TAZK one tap away</h2>
+   <div class="muted">Open it in one tap and follow your service live.</div>
+   ${mock}${list}
+   <div class="col" style="gap:6px">${main}${alt}</div>
+  </div>`,cycle}
+}
+function instShow(){
+ const box=document.getElementById('inst');if(!box)return;
+ const v=instHtml();box.innerHTML=v.html;box.classList.add('on');
+ clearInterval(instTimer);
+ if(v.cycle.length>1){let i=0;const sh=box.querySelector('.inst-sh');instTimer=setInterval(()=>{i=(i+1)%v.cycle.length;sh.setAttribute('data-step',v.cycle[i])},2400)}
+ setTimeout(()=>{const b=box.querySelector('.btn');if(b)b.focus()},50);
+}
+function instHide(){clearInterval(instTimer);const box=document.getElementById('inst');if(box){box.classList.remove('on');box.innerHTML=''}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('inst')&&document.getElementById('inst').classList.contains('on'))H.instlater()});
+try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&window.top===window.self)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+function instRow(){
+ if(isStandalone())return '';
+ return `<div class="row between" style="gap:12px;margin-bottom:12px;flex-wrap:nowrap;align-items:center"><div style="flex:1;min-width:0"><b>Add TAZK to your home screen</b><div class="sm muted">One tap to follow your service.</div></div><button class="btn ghost" data-a="instshow" style="flex:none;width:auto;min-width:76px;padding-inline:18px">Add</button></div>`;
+}
+const H={
+ instshow:()=>instShow(),
+ instlater:()=>{instWrite({later:Date.now()});instHide()},
+ instok:()=>{instWrite({later:Date.now()});instHide()},
+ instgo:()=>{if(!instDef){instHide();return}const d=instDef;instDef=null;try{d.prompt();d.userChoice.then(c=>{instWrite(c&&c.outcome==='accepted'?{done:true}:{later:Date.now()});instHide()}).catch(()=>instHide())}catch(e){instHide()}},
+ tab:a=>{ui.tab=a.t;ui.screen='home';render();window.scrollTo(0,0)},
+ tabact:()=>{ui.tab='activity';ui.screen='home';render()},
+ home:()=>{ui.screen='home';ui.tab='home';render();window.scrollTo(0,0)},
+ addsvc:a=>addItem(a.s),
+ ex:a=>{ui.aiText=a.t;render()},
+ ai:()=>{
+  const r=parseAI(ui.aiText||'');
+  if(!r){ui.aiMsg='I could not match a service. Try naming it, like cleaning, junk removal or snow, or pick one below.';render();return}
+  ui.aiMsg='';const d=ui.draft;
+  r.items.forEach(it=>{if(!d.items.some(x=>x.svc===it.svc))d.items.push(it)});
+  if(r.when){d.when=r.when;d.date=r.date||''}
+  ui.screen='quote';render();window.scrollTo(0,0);
+  toast(`Found ${r.items.length} service${r.items.length>1?'s':''}, one combined quote`);
+ },
+ size:a=>{ui.draft.items[+a.i].size=+a.k;render()},
+ lvl:a=>{ui.draft.items[+a.i].lvl=a.k;render()},
+ tog:a=>{const it=ui.draft.items[+a.i];it.add[a.id]=it.add[a.id]?0:1;render()},
+ qty:a=>{const it=ui.draft.items[+a.i];it.add[a.id]=Math.max(0,Math.min(9,(it.add[a.id]||0)+ +a.d));render()},
+ rm:a=>{ui.draft.items.splice(+a.i,1);if(!ui.draft.items.length)ui.screen='home';render()},
+ when:a=>{ui.draft.when=a.v;render()},
+ book,
+ qpay:a=>{ui.draft.pay=a.v;render()},
+ apay:a=>{A.pay=a.v;saveA();render()},
+ theme:a=>{A.theme=a.v;saveA();applyTheme();render()},
+ tgl:a=>{A[a.f]=!A[a.f];saveA();render();if(a.f==='push'&&A.push)askPush()},
+ rmphoto:()=>{A.photo='';saveA();render()},
+ auphone:()=>{const au=ui.au,d=digits(au.phone);if(d.length!==10){au.err='Enter a 10-digit US phone number.';render();focusSoon('#auph');return}au.err='';au.kind='phone';au.id=d;au.code='';au.step='code';render();focusSoon('#aucode')},
+ ausocial:()=>signIn('social',''),
+ auemail:()=>{ui.au.step='email';ui.au.err='';render();focusSoon('#auem')},
+ auemailgo:()=>{const au=ui.au,e=au.email.trim();if(!okEmail(e)){au.err='Enter a valid email address.';render();focusSoon('#auem');return}au.err='';au.kind='email';au.id=e;au.code='';au.step='code';render();focusSoon('#aucode')},
+ aufind:()=>{ui.au.step='find';ui.au.err='';render();focusSoon('#aufd')},
+ aufindgo:()=>{const au=ui.au,v=au.find.trim();
+  if(v.indexOf('@')>=0){if(!okEmail(v)){au.err='Enter a valid email address.';render();return}au.kind='email';au.id=v}
+  else{const d=digits(v);if(d.length!==10){au.err='Enter a 10-digit US phone number or an email.';render();return}au.kind='phone';au.id=d}
+  au.err='';au.code='';au.step='code';render();focusSoon('#aucode')},
+ auverify:()=>verifyCode(),
+ auback:()=>{ui.au.step='welcome';ui.au.err='';render()},
+ auresend:()=>toast(AUTH_DEMO?'Demo: no code was sent. Any 4 digits work.':'Code sent'),
+ auname:()=>{const v=(ui.au.nm||'').trim();if(v.length<2){ui.au.err='Enter your name.';render();focusSoon('#aunm');return}A.name=v;saveA();ui.au=newAu();render();window.scrollTo(0,0)},
+ auskip:()=>{ui.au=newAu();render();window.scrollTo(0,0)},
+ signout:()=>{A.signedIn=false;saveA();ui.au=newAu();ui.tab='home';ui.screen='home';render();window.scrollTo(0,0)},
+ alerts:()=>{ui.unreadIds=new Set(N.items.filter(n=>!n.read).map(n=>n.id));N.items.forEach(n=>{n.read=true});saveN();ui.screen='alerts';render();window.scrollTo(0,0)},
+ chat:()=>{ensureGreeting();ui.screen='chat';render();scrollChat(false)},
+ enpush:()=>askPush(),
+ ask:a=>sendChat(a.q,false),
+ sim:a=>{A.sim=a.v;saveA();Object.keys(N.keys).forEach(k=>{if(/storm-sim/.test(k))delete N.keys[k]});saveN();checkStormNotes();render()},
+ delask:()=>{ui.delAsk=true;render()},
+ delno:()=>{ui.delAsk=false;render()},
+ delyes:()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch(e){}
+  S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast('Your account data was deleted')},
+ track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
+ rate:a=>{const j=S.jobs.find(x=>x.id===a.j);j.rating=+a.n;save();render()},
+ plan:a=>{S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
+ accept:a=>{const j=S.jobs.find(x=>x.id===a.j);setStatus(j,'enroute');render()},
+ decline:a=>{const j=S.jobs.find(x=>x.id===a.j);(j.declined=j.declined||[]).push(j.provider);j.provider=null;dispatch(j);save();render()},
+ arrive:a=>{setStatus(S.jobs.find(x=>x.id===a.j),'working');render()},
+ finish:a=>{setStatus(S.jobs.find(x=>x.id===a.j),'done');render()},
+ snow:a=>addItem('snow',{svc:'snow',size:0,add:a.v==='drive'?{drive:1}:{}})
+};
+document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset)return;
+ if(f.dataset.form==='chat'){e.preventDefault();const i=$('#chin');if(i){const v=i.value;i.value='';sendChat(v,true)}}
+ else if(f.dataset.form==='auth'){e.preventDefault();const h=H[f.dataset.act];if(h)h({})}});
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a&&H[a.dataset.a])H[a.dataset.a](a.dataset)});
+document.addEventListener('input',e=>{
+ const t=e.target;
+ if(t.dataset.i==='aiText')ui.aiText=t.value;
+ else if(t.dataset.i==='address')ui.draft.address=t.value;
+ else if(t.dataset.i==='notes')ui.draft.notes=t.value;
+ else if(t.dataset.i==='otherCity'||t.dataset.i==='aother'){
+  if(t.dataset.i==='otherCity')ui.draft.otherCity=t.value;else{A.otherCity=t.value;saveA()}
+  const m=document.getElementById(t.dataset.msg);if(m)m.outerHTML=outBox(t.value,t.dataset.msg)}
+ else if(t.dataset.i==='auPhone'){t.value=fmtPhone(t.value);ui.au.phone=t.value}
+ else if(t.dataset.i==='auEmail')ui.au.email=t.value;
+ else if(t.dataset.i==='auFind')ui.au.find=t.value;
+ else if(t.dataset.i==='auName')ui.au.nm=t.value;
+ else if(t.dataset.i==='auCode'){const d=digits(t.value).slice(0,4);t.value=d;ui.au.code=d;if(d.length===4)setTimeout(verifyCode,200)}
+ else if(t.dataset.i==='aaddress'){A.address=t.value;saveA()}
+ else if(t.dataset.f){A[t.dataset.f]=t.value;saveA()}
+});
+document.addEventListener('change',e=>{
+ const t=e.target,c=t.dataset.c;
+ if(c==='zone'){ui.draft.zone=t.value;render()}
+ else if(t.dataset.i==='address'){const r=detectCity(t.value);if(r&&(r.zone!==ui.draft.zone||r.other!==(ui.draft.otherCity||''))){ui.draft.zone=r.zone;ui.draft.otherCity=r.other;render()}}
+ else if(c==='acity'){A.city=t.value;saveA();render();loadForecast()}
+ else if(t.dataset.i==='aaddress'){const r=detectCity(t.value);if(r&&(r.zone!==A.city||r.other!==(A.otherCity||''))){A.city=r.zone;A.otherCity=r.other;saveA();render();loadForecast()}}
+ else if(c==='date'){ui.draft.date=t.value;render()}
+ else if(t.id==='pf'&&t.files[0]){resizePhoto(t.files[0],u=>{if(u){A.photo=u;saveA();render()}else toast('That photo could not be read')})}
+ else if(t.id==='ph'){
+  [...t.files].slice(0,6).forEach(f=>{ui.draft.photos.push(URL.createObjectURL(f))});render();
+ }
+});
+
+/* ---------- Simulation tick ---------- */
+setInterval(()=>{
+ let ch=false;const now=Date.now();
+ S.jobs.forEach(j=>{
+  const el=now-(j.t||now);
+  if(j.status==='dispatching'&&el>2000){dispatch(j);ch=true}
+  else if(ui.sim&&j.status==='offered'&&el>3500){setStatus(j,'enroute');ch=true}
+  else if(ui.sim&&j.status==='enroute'&&el>(j.etaMs||10000)){setStatus(j,'working');ch=true}
+  else if(ui.sim&&j.status==='working'&&el>6000){setStatus(j,'done');ch=true}
+ });
+ S.jobs.forEach(j=>{if(noteJob(j))ch=true});
+ if(ch)save();
+ const live=S.jobs.some(j=>j.status==='enroute');
+ const watching=ui.screen==='track'&&live;
+ if((ch||watching)&&!typing())render();
+},1000);
+
+render();
+loadForecast();setInterval(loadForecast,30*60*1000);
+(function(){const s=document.getElementById('splash');if(!s)return;
+ const rm=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;let done=false;
+ function go(){if(done)return;done=true;s.classList.add('out');const ap=$('#app');ap.classList.add('enter');ui.splashDone=true;render();setTimeout(()=>{ui.heroPlayed=true},2200);setTimeout(()=>{s.remove();ap.classList.remove('enter')},650)}
+ s.addEventListener('click',go);setTimeout(go,rm?500:2400);
+})();
+instWrite({visits:(instRead().visits||0)+1});
+if((instRead().visits||0)>=2&&A.signedIn)setTimeout(maybeInstall,5000);
+})();
+</script>
+</body>
+</html>

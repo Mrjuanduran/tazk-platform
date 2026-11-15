@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0B0B0B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TAZK Crew">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0B0B'/%3E%3Crect x='20' y='20' width='24' height='24' rx='6' fill='%23C8F23A'/%3E%3C/svg%3E">
+<title>TAZK Crew</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout concept: dark-first phone column for people working outdoors. One big decision on screen at a time. Lime only as a fill behind black text. */
+:root{
+  --bg:#0B0B0B; --surface:#1A1A18; --ink:#F5F5F2; --muted:#A8A8A2; --line:#2C2C29;
+  --lime:#C8F23A; --on-lime:#0B0B0B; --btn-bg:#C8F23A; --btn-fg:#0B0B0B;
+  --inv-bg:#F5F5F2; --inv-fg:#0B0B0B; --inv-muted:#5C5C57;
+  --good:#5BD184; --crit:#FF8A80;
+  --map-bg:#1A1A18; --map-road:#2C2C29; --map-park:#1F2A1B;
+  --f-head:'Space Grotesk','Inter',system-ui,sans-serif; --f-body:'Inter',system-ui,sans-serif;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){:root:not([data-theme="dark"]){
+  --bg:#FFFFFF; --surface:#F4F4F1; --ink:#0B0B0B; --muted:#5C5C57; --line:#E3E3DE;
+  --btn-bg:#0B0B0B; --btn-fg:#FFFFFF; --inv-bg:#0B0B0B; --inv-fg:#FFFFFF; --inv-muted:#B9B9B2;
+  --good:#17803D; --crit:#B3261E; --map-bg:#ECECE7; --map-road:#FFFFFF; --map-park:#DCE7D0; color-scheme:light}}
+:root[data-theme="light"]{
+  --bg:#FFFFFF; --surface:#F4F4F1; --ink:#0B0B0B; --muted:#5C5C57; --line:#E3E3DE;
+  --btn-bg:#0B0B0B; --btn-fg:#FFFFFF; --inv-bg:#0B0B0B; --inv-fg:#FFFFFF; --inv-muted:#B9B9B2;
+  --good:#17803D; --crit:#B3261E; --map-bg:#ECECE7; --map-road:#FFFFFF; --map-park:#DCE7D0; color-scheme:light}
+
+*{box-sizing:border-box}
+html,body{min-height:100%}
+body{background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--f-body);
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--bg)}
+h1,h2,h3{font-family:var(--f-head);margin:0;letter-spacing:-.02em;text-wrap:balance}
+h1{font-size:30px;line-height:1.05;font-weight:700} h2{font-size:18px;font-weight:700} h3{font-size:16px;font-weight:700}
+button,input,select{font:inherit;color:inherit} button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.muted{color:var(--muted)} .sm{font-size:13px} .num{font-variant-numeric:tabular-nums}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.row{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.wrap{flex-wrap:wrap}
+
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);margin-inline:-16px;padding:10px 16px;border-bottom:1px solid var(--line)}
+.top-in{max-width:460px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.brand{font-family:var(--f-head);font-weight:700;font-size:24px;letter-spacing:-.03em;display:flex;align-items:center;gap:8px}
+.bang{display:inline-flex;align-items:center;justify-content:center;background:var(--lime);color:#0B0B0B;border-radius:7px;padding:0 7px;line-height:1.25}
+.protag{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+main{max-width:460px;margin:0 auto;padding-block:20px 120px;display:flex;flex-direction:column;gap:16px}
+
+.card{background:var(--surface);border-radius:18px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card.inv{background:var(--inv-bg);color:var(--inv-fg)} .card.inv .muted{color:var(--inv-muted)}
+.card.ring{background:var(--bg);box-shadow:0 0 0 2px var(--lime)}
+.lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.big{font-family:var(--f-head);font-weight:700;letter-spacing:-.02em;font-size:40px;line-height:1}
+.btn{min-height:54px;border:0;border-radius:14px;background:var(--btn-bg);color:var(--btn-fg);font-weight:700;font-size:16px;padding:0 18px;display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%}
+.btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line)}
+.btn.lime{background:var(--lime);color:var(--on-lime)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:5px 10px;border-radius:12px;background:var(--lime);color:var(--on-lime);white-space:nowrap}
+.pill.n{background:var(--surface);color:var(--muted);border:1px solid var(--line)}
+.dotlive{width:8px;height:8px;border-radius:50%;background:currentColor;animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dotlive{animation:none}}
+.ico{width:44px;height:44px;border-radius:13px;background:var(--lime);color:var(--on-lime);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.stat{background:var(--surface);border-radius:14px;padding:12px}.stat .v{font-family:var(--f-head);font-size:22px;font-weight:700;margin-top:2px}
+
+.online{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:64px;width:100%;border-radius:18px;border:0;padding:8px 18px;text-align:left}
+.online.on{background:var(--lime);color:var(--on-lime)} .online.off{background:var(--surface);color:var(--ink)}
+.sw{width:54px;height:32px;border-radius:16px;background:rgba(127,127,120,.4);position:relative;flex:none}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.online.on .sw{background:#0B0B0B}.online.on .sw::after{transform:translateX(22px);background:var(--lime)}
+@media (prefers-reduced-motion:reduce){.sw::after{transition:none}}
+.payban{display:flex;align-items:center;gap:10px;border-radius:12px;padding:10px 12px;background:var(--lime);color:var(--on-lime);font-weight:700;font-size:14px}
+.payban.app{background:var(--bg);color:var(--ink);border:1px solid var(--line);font-weight:600}
+.lockrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;border:1px dashed var(--line);border-radius:14px;padding:0 14px;color:var(--muted);font-weight:600}
+.rolerow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:52px;border-radius:14px;padding:0 14px;background:var(--bg);box-shadow:0 0 0 2px var(--ink);font-weight:700}
+.ph{display:flex;gap:8px;flex-wrap:wrap}
+.ph span,.ph img{width:64px;height:64px;border-radius:12px;background:var(--line);object-fit:cover;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.map{width:100%;height:auto;border-radius:16px;display:block}
+.check{display:flex;align-items:center;gap:12px;min-height:52px;width:100%;border:1px solid var(--line);background:transparent;border-radius:14px;padding:0 14px;text-align:left;font-weight:600}
+.check i{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.check.on i{background:var(--lime);border-color:var(--lime);color:var(--on-lime)}
+.drop{min-height:64px;border:2px dashed var(--line);border-radius:14px;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:700;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--line);background:transparent;font-weight:600;font-size:14px;display:inline-flex;align-items:center;gap:6px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip[disabled]{opacity:.6;cursor:default}
+input[type=text],select{width:100%;background:var(--surface);border:1px solid transparent;border-radius:14px;padding:13px 14px;min-height:48px}
+input:focus,select:focus{border-color:var(--ink);outline:none}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;justify-content:flex-end;height:100%}
+.bars i{display:block;width:100%;background:var(--lime);border-radius:6px 6px 2px 2px;min-height:3px}
+.bars span{font-size:11px;color:var(--muted)}
+.li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.li:last-child{border-bottom:0}
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--bg);border-top:1px solid var(--line);
+  padding:0 max(16px,env(safe-area-inset-left,0px)) env(safe-area-inset-bottom,0px) max(16px,env(safe-area-inset-left,0px))}
+.tabs{display:flex;max-width:460px;margin:0 auto}
+.tabs button{flex:1;border:0;background:transparent;min-height:60px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:600;color:var(--muted)}
+.tabs button[aria-current=page]{color:var(--ink);font-weight:700}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;z-index:40;max-width:90vw}
+#splash{position:fixed;inset:0;z-index:100;background:#0B0B0B;color:#fff;display:flex;align-items:center;justify-content:center;transition:opacity .45s ease,transform .45s ease}
+#splash.out{opacity:0;transform:scale(1.06);pointer-events:none}
+.sp-in{display:flex;flex-direction:column;align-items:center;gap:18px}
+.sp-logo{display:flex;align-items:center;gap:8px;font-family:var(--f-head);font-weight:700;font-size:64px;letter-spacing:-.04em;line-height:1}
+.sp-w{display:inline-flex}
+.sp-w i{font-style:normal;display:inline-block;opacity:0;transform:translateY(26px);animation:sp-up .5s cubic-bezier(.2,.8,.2,1) forwards;animation-delay:calc(.15s + var(--d)*.09s)}
+.sp-bang{display:inline-flex;align-items:center;justify-content:center;background:#C8F23A;color:#0B0B0B;border-radius:12px;padding:0 14px;opacity:0;transform:scale(.2) rotate(-12deg);animation:sp-pop .55s cubic-bezier(.3,1.5,.5,1) .65s forwards}
+.sp-tag{color:#B9B9B2;font-size:15px;opacity:0;animation:sp-fade .5s ease 1.1s forwards}
+@keyframes sp-up{to{opacity:1;transform:none}}
+@keyframes sp-pop{to{opacity:1;transform:none}}
+@keyframes sp-fade{to{opacity:1}}
+
+#app.enter main{animation:enter .5s ease both}
+@keyframes enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.wel{max-width:460px;margin:0 auto;padding-bottom:calc(28px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:16px}
+.hero{position:relative;margin-inline:-16px;overflow:hidden;background:#DDE8D2;line-height:0}
+.hero>svg{display:block;width:100%;height:auto}
+.hero-badge svg{width:16px;height:16px;flex:none}
+.hero-badge{position:absolute;left:16px;top:max(16px,env(safe-area-inset-top,0px));display:inline-flex;align-items:center;gap:6px;line-height:1.2;background:#C8F23A;color:#0B0B0B;font-weight:700;font-size:13px;padding:8px 12px;border-radius:14px}
+.hero.pre .wk{opacity:0;transform:translateY(14px)}
+.hero.play .wk{animation:pop .7s cubic-bezier(.2,.8,.2,1) both}
+.hero .path{transform-box:fill-box;transform-origin:top;animation:clear 1.8s .3s ease-out both}
+.hero.pre .path{transform:scaleY(0);animation:none}
+.shv{transform-box:view-box;transform-origin:6px -38px;animation:dig 1.1s ease-in-out infinite alternate}
+@keyframes pop{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes clear{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes dig{from{transform:rotate(-14deg)}to{transform:rotate(10deg)}}
+.ph-row{display:flex;gap:10px}
+.cc{display:inline-flex;align-items:center;justify-content:center;min-width:84px;min-height:56px;border-radius:14px;background:var(--surface);font-weight:700;padding:0 12px}
+.ph-row input{flex:1;min-width:0;min-height:56px}
+.sep{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px}
+.sep::before,.sep::after{content:"";flex:1;height:1px;background:var(--line)}
+.sbtn{min-height:56px;border:0;border-radius:14px;background:var(--surface);color:var(--ink);font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:10px;width:100%}
+.linkb{min-height:48px;border:0;background:transparent;font-weight:700;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;width:100%}
+.otp{letter-spacing:.6em;text-align:center;font-size:28px;font-weight:700;padding-left:.6em;min-height:64px}
+@media (prefers-reduced-motion:reduce){.hero.pre .wk{opacity:1;transform:none}.hero.play .wk,.hero .path,.shv{animation:none}.hero.pre .path{transform:none}}
+.wel .btn{width:100%}
+.wel .col{display:flex;flex-direction:column;gap:12px}
+.err{color:var(--crit);font-size:14px;font-weight:600}
+.x{width:44px;height:44px;border-radius:22px;border:0;background:var(--surface);color:var(--ink);display:flex;align-items:center;justify-content:center}
+@media (prefers-reduced-motion:reduce){.sp-w i,.sp-bang,.sp-tag{animation:none;opacity:1;transform:none}#splash{transition:none}#app.enter main{animation:none}}
+
+#inst{position:fixed;inset:0;z-index:60;display:none}
+#inst.on{display:block}
+.inst-bg{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.inst-sh{position:absolute;left:0;right:0;bottom:0;margin:0 auto;max-width:520px;max-height:92vh;overflow-y:auto;background:var(--bg);color:var(--ink);border-radius:24px 24px 0 0;padding:20px max(16px,env(safe-area-inset-left,0px)) calc(20px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:14px;animation:instUp .35s ease both}
+@keyframes instUp{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+.inst-sh .btn{width:100%}
+.inst-st{margin:0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:8px}
+.inst-st li{counter-increment:s;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:var(--surface);color:var(--muted);transition:background .3s,color .3s;line-height:1.35}
+.inst-st li span{flex:1;min-width:0}
+.inst-st li::before{content:counter(s);flex:none;width:24px;height:24px;border-radius:12px;background:var(--line);color:var(--ink);font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+.inst-sh[data-step="1"] li[data-n="1"],.inst-sh[data-step="2"] li[data-n="2"],.inst-sh[data-step="3"] li[data-n="3"]{background:var(--lime);color:#0B0B0B}
+.inst-sh[data-step="1"] li[data-n="1"]::before,.inst-sh[data-step="2"] li[data-n="2"]::before,.inst-sh[data-step="3"] li[data-n="3"]::before{background:#0B0B0B;color:var(--lime)}
+.ph{position:relative;width:160px;height:200px;margin:0 auto;border:4px solid var(--muted);border-radius:26px;overflow:hidden;background:#fff;flex:none}
+.ph-scr{position:absolute;inset:0;background:#fff}
+.ph-app{padding:14px 12px;display:flex;flex-direction:column;gap:8px}
+.ph-app b{font-size:13px;color:#0B0B0B;font-family:var(--f-head)}.ph-app b i{font-style:normal;background:#C8F23A;border-radius:4px;padding:0 3px;margin-left:2px}
+.ph-app span{display:block;height:34px;border-radius:8px;background:#F0F0EC}
+.ph-bar{position:absolute;left:0;right:0;bottom:0;height:34px;background:#F2F2F4;display:flex;align-items:center;justify-content:space-around;padding:0 6px}
+.ph-bar u{width:13px;height:13px;border-radius:4px;background:#D4D4D8;display:flex;align-items:center;justify-content:center}.ph-bar u.shr{background:none;width:auto;height:auto}
+.ph-tap{position:absolute;left:50%;bottom:4px;width:28px;height:28px;margin-left:-14px;border-radius:50%;border:3px solid #C8F23A;background:rgba(200,242,58,.35);opacity:0;transform:scale(.6);transition:opacity .3s,transform .3s}
+.inst-sh[data-step="1"] .ph-tap{opacity:1;transform:scale(1);animation:tapP 1.1s ease-in-out infinite}
+@keyframes tapP{50%{transform:scale(1.25)}}
+.ph-sheet{position:absolute;left:0;right:0;bottom:0;padding:10px 8px 8px;border-radius:16px 16px 0 0;background:#E6E6EB;display:flex;flex-direction:column;gap:6px;transform:translateY(105%);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.ph-sheet div{background:#fff;border-radius:8px;padding:8px 10px;font-size:10px;font-weight:600;color:#0B0B0B}
+.ph-sheet div.hl{background:#C8F23A;font-weight:800}
+.inst-sh[data-step="2"] .ph-sheet{transform:none}
+.ph-home{position:absolute;inset:0;background:linear-gradient(#BFD7EA,#8EA9C4);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-content:start;gap:10px 8px;padding:14px 10px;opacity:0;transition:opacity .45s}
+.ph-home i{display:block;aspect-ratio:1;border-radius:9px;background:rgba(255,255,255,.55)}
+.ph-home .mw{display:block;text-align:center;align-self:start}
+.ph-home .me{width:27px;height:27px;margin:0 auto 3px;border-radius:9px;background:#0B0B0B;color:#C8F23A;font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;font-family:var(--f-head)}
+.ph-home em{display:block;font-style:normal;font-size:8px;font-weight:700;color:#0B0B0B;white-space:nowrap;margin:0 -12px}
+.inst-sh[data-step="3"] .ph-home{opacity:1}
+.inst-sh[data-step="3"] .ph-home .me{animation:meP .6s cubic-bezier(.2,.8,.2,1) both .15s}
+@keyframes meP{from{transform:scale(.2);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.inst-sh,.ph-sheet,.ph-home,.ph-tap,.inst-st li{transition:none;animation:none}.inst-sh[data-step] .ph-tap,.inst-sh[data-step="3"] .ph-home .me{animation:none}}
+
+/* standalone reset */
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);-webkit-text-size-adjust:100%}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+
+<div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-logo"><span class="sp-w"><i style="--d:0">T</i><i style="--d:1">A</i><i style="--d:2">Z</i><i style="--d:3">K</i></span><b class="sp-bang">!</b></div><div class="sp-tag">Life happens. We handle it.</div></div></div>
+</head>
+<body>
+<div id="app"></div>
+<div id="inst"></div>
+<div id="toast" class="toast" hidden role="status"></div>
+
+<script>
+(()=>{
+'use strict';
+const KEY='tazk-crew-v1',DAY=864e5;
+/* ---- Switches ---- */
+const PARTNERS_OPEN=false; // false: TAZK Crew only. true: also accept independent Partner Pros (they get job offers with a countdown).
+const OFFER_SECONDS=30;    // countdown a Partner Pro has to accept an offer
+const CREW_PAY=0.65, PARTNER_PAY=0.80; // placeholder shares of job value, set your real numbers
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>{const r=Math.round(n*100)/100;return '$'+(Number.isInteger(r)?r.toLocaleString('en-US'):r.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}))};
+const IC={
+ spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
+ truck:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17" r="1.6"/><circle cx="17" cy="17" r="1.6"/>',
+ snow:'<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>',
+ wrench:'<path d="M14.5 6.5a4 4 0 0 0 4.9 4.9L11 19.8a2 2 0 0 1-2.8-2.8z"/><path d="M14.5 6.5l2.5-2.5"/>',
+ flame:'<path d="M12 3c1 3 4 4.5 4 8.5a4 4 0 0 1-8 0c0-1.5.6-2.6 1.4-3.5C10 9.5 11 8 12 3z"/>',
+
+ back:'<path d="M15 5l-7 7 7 7"/>',
+ mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+ search:'<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+ bolt:'<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+ fuel:'<path d="M5 20V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15M5 20h10M15 9h2a2 2 0 0 1 2 2v5a1.5 1.5 0 0 0 3 0V9l-3-3"/>',
+ building:'<path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 10h4a1 1 0 0 1 1 1v10M4 21h16M8 8h3M8 12h3M8 16h3"/>',
+ check:'<path d="M5 12l5 5 9-10"/>', camera:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+ jobs:'<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>', wallet:'<path d="M4 7h16v11H4zM4 11h16M15 15h2"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+ cash:'<rect x="3" y="7" width="18" height="11" rx="2"/><circle cx="12" cy="12.5" r="2.5"/>',
+ card:'<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 11h18"/>'
+};
+const ic=(n,s=22,sw=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+
+const SV={cleaning:{n:'Move-out cleaning',i:'spark'},turnover:{n:'Property turnover',i:'building'},junk:{n:'Junk removal',i:'truck'},snow:{n:'Snow removal',i:'snow'},
+ handyman:{n:'Handyman',i:'wrench'},battery:{n:'Battery boost',i:'bolt'}};
+const TPL={
+ snow:[{t:'Entryway only',price:35,mins:20,x:'Light snow'},{t:'Entryway and driveway',price:80,mins:35,x:'3 to 6 in'},{t:'Entryway, driveway and 2 cars',price:120,mins:50,x:'Heavy snow'}],
+ junk:[{t:'Three-seat sofa',price:114,mins:40,x:'2nd floor, carry down'},{t:'Mattress and box spring',price:96,mins:30,x:'Curbside'},{t:'Garage cleanout',price:221,mins:120,x:'About 3 cubic yards'}],
+ cleaning:[{t:'2-bedroom move-out clean',price:187,mins:150,x:'Inside fridge and oven'},{t:'Studio move-out clean',price:110,mins:90,x:'Standard'}],
+ turnover:[{t:'1-bedroom turnover',price:286,mins:180,x:'Clean, rekey, paint touch-up'}],
+ handyman:[{t:'Fix leaking faucet',price:80,mins:60,x:'Parts on site'},{t:'Mount TV and shelves',price:144,mins:110,x:'2 hours'}],
+ battery:[{t:'Jump start',price:59,mins:25,x:'Car will not start'},{t:'Jump start and battery test',price:69,mins:35,x:'Car will not start'}]
+};
+const SNOW_LV={standard:{n:'Standard',m:1,v:['After the storm']},active:{n:'Active clearing',m:1.5,v:['While it snows','Final pass after the storm']},vip:{n:'VIP Always Clear',m:2.5,v:['Before the storm','During the storm','After the storm']}};
+const SNOW_TIERS=[{max:.5,n:'Light',m:1},{max:2,n:'Moderate',m:1.2},{max:6,n:'Heavy',m:1.5},{max:99,n:'Major',m:1.9}];
+const STORM={inches:3.2,hours:14,crew:{standard:6,active:3,vip:1}}; // Demo forecast. Live data comes with the backend.
+const stormTier=i=>SNOW_TIERS.find(t=>i<=t.max);
+const jp=a=>a.vprice||a.price;
+function snowize(o,multi){
+ const r=Math.random(),pass=multi&&r<.25?(Math.random()<.4?'vip':'season'):null;
+ const lvl=pass==='vip'?'vip':pass?'standard':multi?(r<.6?'standard':r<.85?'active':'vip'):'standard';
+ const L=SNOW_LV[lvl],T=stormTier(STORM.inches),base=o.price;
+ o.lvl=lvl;o.pass=pass;o.passN=pass?1+Math.floor(Math.random()*9):0;o.visits=L.v.length;o.done=0;
+ o.price=pass?Math.round(base*L.m):Math.round(base*Math.min(T.m*L.m,3.5));
+ o.vprice=Math.round(o.price/o.visits);o.storm=T.n+' storm, about '+STORM.inches+' in';
+ o.x='Snow and ice cleared';if(o.visits>1||pass)o.pay='card';return o}
+const snowTag=a=>{if(a.svc!=='snow'||!a.lvl)return '';const L=SNOW_LV[a.lvl];
+ return `<div class="row" style="flex-wrap:wrap;gap:6px"><span class="pill n">${L.n}</span><span class="pill n">${esc(a.storm)}</span>${a.pass?`<span class="pill">${a.pass==='vip'?'VIP All-Access':'Season Pass'} · storm ${a.passN} of ${a.pass==='vip'?14:12}</span>`:''}</div>
+ <div class="sm muted"><b>Visit ${(a.done||0)+1} of ${a.visits}:</b> ${L.v[a.done||0]}${a.visits>1?'. Total job value '+money(a.price)+' across all visits.':'.'}${a.pass?' Prepaid with the pass.':''}</div>`};
+const ZN=['Wheaton','Glen Ellyn','Naperville','Carol Stream','Glendale Heights'];
+const winter=()=>{const m=new Date().getMonth();return m>=10||m<=2};
+
+function seed(){
+ const now=Date.now();
+ const rows=[['snow','Entryway and driveway',80,'Wheaton',0,'onsite'],['junk','Three-seat sofa',114,'Glen Ellyn',0,'onsite'],['handyman','Mount TV and shelves',144,'Carol Stream',1,'card'],
+  ['snow','Entryway only',35,'Glendale Heights',2,'onsite'],['junk','Mattress and box spring',96,'Naperville',3,'card'],['handyman','Fix leaking faucet',80,'Wheaton',4,'onsite'],['snow','Entryway, driveway and 2 cars',120,'Glen Ellyn',5,'card']];
+ return {name:'Alex R.',type:'staff',skills:['snow','junk','handyman','cleaning'],zone:'Wheaton',online:false,balance:0,cash:0,
+  history:rows.map((r,i)=>({id:'h'+i,svc:r[0],title:r[1],price:r[2],zone:r[3],pay:r[5],at:now-r[4]*DAY-(i%3)*3e6-36e5,sample:true,payout:0,lvl:r[0]==='snow'?(i===3?'active':'standard'):undefined}))};
+}
+let P=null;
+try{P=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){P=null}
+if(!P||!P.history){P=seed()}
+P.skills=(P.skills||[]).filter(k=>SV[k]);P.history=P.history.filter(h=>SV[h.svc]);
+if(!PARTNERS_OPEN)P.type='staff';
+if(P.cash==null)P.cash=0;
+const isCrew=()=>P.type==='staff';
+const payout=p=>Math.round(p*(isCrew()?CREW_PAY:PARTNER_PAY)*100)/100;
+const owed=p=>isCrew()?p:Math.round((p-payout(p))*100)/100;
+P.history.forEach(h=>{if(!h.payout)h.payout=payout(h.price)});
+if(!P.balance&&!P.balanceSet){P.balance=P.history.slice(0,2).reduce((a,h)=>a+h.payout,0);P.balanceSet=true}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(P))}catch(e){}};
+const ui={tab:'jobs',offer:null,active:null,last:null,wait:0,queue:[],nextAssign:0,au:null,splashDone:false,heroPlayed:false};
+
+function makeOffer(multi){
+ const pool=[];
+ P.skills.forEach(s=>(TPL[s]||[]).forEach(t=>{const w=s==='snow'&&winter()?3:1;for(let i=0;i<w;i++)pool.push(Object.assign({svc:s},t))}));
+ if(!pool.length)return null;
+ const t=pool[Math.floor(Math.random()*pool.length)];
+ const o=Object.assign({},t,{zone:ZN[Math.floor(Math.random()*ZN.length)],dist:+(0.6+Math.random()*3.4).toFixed(1),photos:Math.floor(Math.random()*4),pay:Math.random()<.7?'onsite':'card',exp:Date.now()+OFFER_SECONDS*1000,id:'o'+Date.now()+Math.floor(Math.random()*999)});
+ return o.svc==='snow'?snowize(o,multi):o;
+}
+function makeAssign(){
+ const o=makeOffer(true);if(!o)return null;delete o.exp;
+ const b=new Date();b.setMinutes(0,0,0);b.setHours(b.getHours()+1+ui.queue.length*2);
+ const e=new Date(b.getTime()+2*36e5),f=d=>d.toLocaleTimeString('en-US',{hour:'numeric'});
+ o.win=o.svc==='snow'?SNOW_LV[o.lvl].v[0]:f(b)+' to '+f(e);return o;
+}
+const checksFor=a=>['Confirm the job with the customer','Complete the work','Clean up the area'].concat(a.pay==='onsite'?['Collect '+money(a.price)+' from the customer']:[]);
+const mkActive=o=>Object.assign({},o,{stage:'enroute',st:Date.now(),etaMs:Math.min(14000,Math.max(6000,o.dist*3000+5000)),checks:checksFor(o).map(()=>false),photos:[]});
+const todayJobs=()=>P.history.filter(h=>h.at>Date.now()-DAY);
+const first=()=>esc((P.name||'there').split(' ')[0]);
+const payBan=a=>a.pay==='onsite'?`<div class="payban">${ic('cash',20)}Collect ${money(a.price)} from the customer on site</div>`:`<div class="payban app">${ic('card',20)}Customer already paid in the app</div>`;
+
+function mapSvg(a){
+ const pts=[[26,150],[26,92],[170,92],[170,40],[330,40]];
+ let L=0;const seg=[];for(let i=1;i<pts.length;i++){const l=Math.abs(pts[i][0]-pts[i-1][0])+Math.abs(pts[i][1]-pts[i-1][1]);seg.push(l);L+=l}
+ const pr=a.stage==='enroute'?Math.min(.95,(Date.now()-a.st)/a.etaMs):1;
+ let t=pr*L,k=0;while(k<seg.length-1&&t>seg[k]){t-=seg[k];k++}
+ const p0=pts[k],p1=pts[k+1],f=seg[k]?t/seg[k]:0;const x=p0[0]+(p1[0]-p0[0])*f,y=p0[1]+(p1[1]-p0[1])*f;
+ return `<svg class="map" viewBox="0 0 360 180" role="img" aria-label="Route to the customer">
+  <rect width="360" height="180" rx="14" fill="var(--map-bg)"/><rect x="215" y="8" width="120" height="60" rx="8" fill="var(--map-park)"/>
+  <g fill="var(--map-road)"><rect x="0" y="86" width="360" height="12"/><rect x="0" y="34" width="360" height="12"/><rect x="0" y="140" width="360" height="12"/><rect x="20" y="0" width="12" height="180"/><rect x="164" y="0" width="12" height="180"/><rect x="290" y="0" width="12" height="180"/></g>
+  <polyline points="${pts.map(p=>p.join(',')).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="330" cy="40" r="10" fill="var(--ink)"/><circle cx="330" cy="40" r="3.5" fill="var(--bg)"/>
+  <circle cx="${x}" cy="${y}" r="13" fill="var(--lime)" stroke="var(--bg)" stroke-width="3"/></svg>`;
+}
+
+function viewJobs(){
+ const td=todayJobs(),earn=td.reduce((a,h)=>a+h.payout,0);
+ const stats=`<div class="stats"><div class="stat"><div class="lab">Today</div><div class="v num">${money(earn)}</div></div><div class="stat"><div class="lab">Jobs</div><div class="v num">${td.length}</div></div><div class="stat"><div class="lab">Rating</div><div class="v num">4.9</div></div></div>`;
+ if(ui.last){const h=ui.last;return `<div class="card inv"><span class="pill" style="align-self:flex-start">${ic('check',14,3)} Job complete</span>
+   <div class="lab">${isCrew()?'Your pay for this job':'You earned'}</div><div class="big num">${money(h.payout)}</div><div class="muted">${esc(h.title)} · ${esc(h.zone)}</div></div>
+   ${h.pay==='onsite'?`<div class="card"><div class="row" style="align-items:flex-start">${ic('cash',22)}<div><b>Collected ${money(h.price)} on site</b><div class="sm muted">${isCrew()?'Turn this cash in to TAZK. It is tracked in Earnings.':'You owe TAZK its fee of '+money(owed(h.price))+' from this amount. It is tracked in Earnings.'}</div></div></div></div>`:''}
+   <div class="card"><div class="muted sm">Proof photos were sent to the customer.${h.pay==='onsite'?'':' The customer already paid in the app.'}</div></div>
+   <button class="btn" data-a="next">Back to jobs</button>${stats}`}
+ if(ui.active)return viewActive()+stats;
+ if(!isCrew()&&ui.offer)return viewOffer()+stats;
+ const crew=isCrew(),on=P.online;
+ const lab=crew?(on?'You are on shift':'You are off shift'):(on?'You are online':'You are offline');
+ const sub=crew?(on?'Dispatch assigns your jobs near '+esc(P.zone):'Start your shift to get assignments'):(on?'Looking for jobs near '+esc(P.zone):'Go online to get job offers');
+ return `<h1>Hi, ${first()}</h1>
+ <button class="online ${on?'on':'off'}" data-a="online" aria-pressed="${on}"><span><b style="font-size:18px">${lab}</b><br><span class="sm" style="opacity:.8">${sub}</span></span><span class="sw"></span></button>
+ ${on?(crew?viewQueue():`<div class="card"><div class="row"><span class="pill"><span class="dotlive"></span>Searching</span><span class="muted sm">Offers show up here with ${OFFER_SECONDS} seconds to accept.</span></div></div>`):''}
+ ${winter()?`<div class="card ring"><div class="row"><span class="ico">${ic('snow',24)}</span><div><b>Snow is coming. We are ready.</b><div class="sm muted">Forecast: about ${STORM.inches} in (${stormTier(STORM.inches).n}), starting in about ${STORM.hours} hours. Demo forecast.</div></div></div>
+   ${crew?`<div class="lab">Expected jobs</div>
+   <div class="li"><div><b>Standard</b><div class="sm muted">One visit after the snow stops</div></div><b class="num">${STORM.crew.standard}</b></div>
+   <div class="li"><div><b>Active clearing</b><div class="sm muted">While it snows, plus a final pass</div></div><b class="num">${STORM.crew.active}</b></div>
+   <div class="li"><div><b>VIP Always Clear</b><div class="sm muted">Before, during and after</div></div><b class="num">${STORM.crew.vip}</b></div>
+   <div class="sm muted">Standard jobs must be done within 6 hours after the snow stops. If the load is too big, tell dispatch early so we can warn customers.</div>`:`<div class="sm muted">${P.skills.includes('snow')?'Snow removal is on. Expect more snow offers on storm days.':'Turn on snow removal to get more offers when it snows.'}</div>`}
+   ${!crew&&!P.skills.includes('snow')?'<button class="btn lime" data-a="snowon">Turn on snow removal</button>':''}</div>`:''}
+ ${stats}`;
+}
+
+function viewQueue(){
+ if(!ui.queue.length)return `<div class="card"><div class="row"><span class="pill"><span class="dotlive"></span>Dispatch</span><span class="muted sm">Waiting for your next assignment. It will show up here with its time window.</span></div></div>`;
+ return `<div class="row between"><h2>Today's assignments</h2><span class="muted sm">${ui.queue.length} job${ui.queue.length>1?'s':''}</span></div>${ui.queue.map(assignCard).join('')}`;
+}
+function assignCard(a,i){
+ const s=SV[a.svc],next=i===0;
+ return `<section class="card ${next?'ring':''}">
+  <div class="row between"><span class="pill ${next?'':'n'}">${next?'Next job':'Later today'}</span><b class="num">${esc(a.win)}</b></div>
+  <div class="row"><span class="ico">${ic(s.i,24)}</span><div style="min-width:0"><h2>${esc(a.t)}</h2><div class="muted sm">${s.n} · ${esc(a.zone)} · ${a.dist} mi</div></div></div>
+  <div class="muted">${esc(a.x)} · about ${a.mins} min</div>
+  ${snowTag(a)}
+  ${payBan(a)}
+  <div class="row between"><span class="muted">${a.visits>1?'Your pay for this visit':'Your pay'}</span><b class="num" style="font-size:22px">${money(payout(jp(a)))}</b></div>
+  <div class="sm muted">Assigned by dispatch. The full address opens when you start your route.</div>
+  <div class="row"><button class="btn ghost" data-a="cant" data-i="${i}">Can't make it</button>${next?`<button class="btn" data-a="start" data-i="${i}">Start route</button>`:''}</div>
+  ${next?'':'<div class="sm muted">Starts after your previous job.</div>'}</section>`;
+}
+
+function viewOffer(){
+ const o=ui.offer,s=SV[o.svc],left=Math.max(0,Math.ceil((o.exp-Date.now())/1000));
+ return `<section class="card ring">
+  <div class="row between"><span class="pill"><span class="dotlive"></span>New job · 0:${String(left).padStart(2,'0')}</span><span class="muted sm">${o.dist} mi away</span></div>
+  <div class="row"><span class="ico">${ic(s.i,24)}</span><div><h2>${esc(o.t)}</h2><div class="muted sm">${s.n} · ${esc(o.zone)}</div></div></div>
+  <div class="muted">${esc(o.x)} · about ${o.mins} min</div>
+  ${o.photos?`<div class="ph" aria-label="Customer photos">${Array.from({length:o.photos},()=>`<span>${ic('camera',20)}</span>`).join('')}</div>`:''}
+  ${snowTag(o)}
+  ${payBan(o)}
+  <div class="row between"><span class="muted">You earn</span><span class="big num">${money(payout(jp(o)))}</span></div>
+  <div class="sm muted">Job value ${money(o.price)}. Paid after you finish with photo proof.</div>
+  <div class="row"><button class="btn ghost" style="width:104px" data-a="skip">Skip</button><button class="btn" data-a="accept">Accept job</button></div></section>`;
+}
+
+function viewActive(){
+ const a=ui.active,s=SV[a.svc],ch=checksFor(a);
+ const head=`<div class="row between"><div class="row"><span class="ico">${ic(s.i,24)}</span><div><h2>${esc(a.t)}</h2><div class="muted sm">${esc(a.zone)} · ${money(payout(jp(a)))} ${isCrew()?'pay':'payout'}</div></div></div></div>${snowTag(a)}`;
+ if(a.stage==='enroute'){
+  const left=Math.max(1,Math.round((a.mins/10)*(1-Math.min(.95,(Date.now()-a.st)/a.etaMs))+1));
+  return `<section class="card">${head}<span class="pill" style="align-self:flex-start"><span class="dotlive"></span>On the way · about ${left} min</span>${mapSvg(a)}${payBan(a)}
+   <div class="muted sm">The customer sees you coming. Tap below when you are at the door.</div><button class="btn" data-a="arrive">I have arrived</button></section>`}
+ const all=ch.every((_,i)=>a.checks[i]),ready=all&&a.photos.length>0;
+ return `<section class="card">${head}<span class="pill" style="align-self:flex-start">Working</span>${payBan(a)}
+  <div class="lab">Checklist</div>
+  ${ch.map((c,i)=>`<button class="check ${a.checks[i]?'on':''}" data-a="chk" data-i="${i}" aria-pressed="${!!a.checks[i]}"><i>${a.checks[i]?ic('check',14,3.4):''}</i>${esc(c)}</button>`).join('')}
+  <div class="lab">Proof photo</div><input id="proof" type="file" accept="image/*" capture="environment" multiple hidden>
+  <label class="drop" for="proof">${ic('camera',22)} ${a.photos.length?'Add another photo':'Take a completion photo'}</label>
+  ${a.photos.length?`<div class="ph">${a.photos.map(u=>`<img src="${u}" alt="Completion photo">`).join('')}</div>`:''}
+  <button class="btn lime" data-a="finish" ${ready?'':'disabled'}>Complete job</button>
+  ${ready?'':'<div class="sm muted">Finish the checklist and add a photo to complete the job.</div>'}</section>`;
+}
+
+function viewEarnings(){
+ const days=Array.from({length:7},(_,i)=>{const d=new Date(Date.now()-(6-i)*DAY);const k=d.toDateString();
+  return {l:d.toLocaleDateString('en-US',{weekday:'short'}).slice(0,2),v:P.history.filter(h=>new Date(h.at).toDateString()===k).reduce((a,h)=>a+h.payout,0)}});
+ const mx=Math.max(1,...days.map(d=>d.v)),week=days.reduce((a,d)=>a+d.v,0);
+ const top=isCrew()
+  ?`<section class="card inv"><div class="lab">Pay this period, last 7 days</div><div class="big num">${money(week)}</div><div class="sm muted">Paid with your regular payroll.</div></section>`
+  :`<section class="card inv"><div class="lab">Available to cash out</div><div class="big num">${money(P.balance)}</div>
+  <button class="btn" data-a="cash" ${P.balance>0?'':'disabled'} style="background:#0B0B0B;color:#fff">Cash out now</button><div class="sm muted">Demo: no money moves yet.</div></section>`;
+ const cash=P.cash>0?`<section class="card ring"><div class="lab">Cash to turn in to TAZK</div><div class="big num">${money(P.cash)}</div><div class="sm muted">${isCrew()?'Cash you collected on site.':'TAZK fee on jobs you collected on site.'}</div><button class="btn ghost" data-a="turnin">I turned it in</button></section>`:'';
+ return `<h1>Earnings</h1>${top}${cash}
+ <section class="card"><div class="row between"><h3>Last 7 days</h3><b class="num">${money(week)}</b></div>
+  <div class="bars" role="img" aria-label="Earnings per day for the last 7 days">${days.map(d=>`<div><i style="height:${Math.round(d.v/mx*100)}%"></i><span>${d.l}</span></div>`).join('')}</div></section>
+ <section class="card"><h3>Completed jobs</h3>${P.history.slice(0,12).map(h=>`<div class="li"><div style="min-width:0"><b>${esc(h.title)}</b><div class="sm muted">${h.lvl?SNOW_LV[h.lvl].n+' · ':''}${esc(h.zone)} · ${new Date(h.at).toLocaleDateString('en-US',{month:'short',day:'numeric'})} · ${h.pay==='onsite'?'Paid on site':'Paid in app'}${h.sample?' · sample':''}</div></div><b class="num">${money(h.payout)}</b></div>`).join('')}</section>`;
+}
+
+function viewProfile(){
+ const crew=isCrew();
+ return `<h1>Profile</h1>
+ <section class="card"><label class="lab" for="nm">Name</label><input type="text" id="nm" data-i="name" value="${esc(P.name)}" autocomplete="name">
+  <label class="lab" for="zn">Home base</label><select id="zn" data-c="zone">${ZN.map(z=>`<option ${z===P.zone?'selected':''}>${z}</option>`).join('')}</select></section>
+ <section class="card"><h3>Work type</h3>
+  ${PARTNERS_OPEN
+   ?`<label class="sr" for="ty">Work type</label><select id="ty" data-c="type"><option value="staff" ${crew?'selected':''}>TAZK Crew</option><option value="partner" ${crew?'':'selected'}>Partner Pro (independent)</option></select>`
+   :`<div class="rolerow"><span>TAZK Crew</span><span class="pill">Your role</span></div><div class="lockrow"><span>Partner Pro (independent)</span><span class="pill n">Coming soon</span></div>`}
+  <div class="sm muted">${crew?'TAZK Crew get assignments from dispatch, with a time window for each job.':'Partner Pros get job offers and have '+OFFER_SECONDS+' seconds to accept each one.'}</div></section>
+ <section class="card"><h3>Jobs I take</h3>
+  <div class="chips">${Object.keys(SV).map(k=>`<button class="chip ${P.skills.includes(k)?'on':''}" aria-pressed="${P.skills.includes(k)}" ${crew?'disabled':''} data-a="skill" data-k="${k}">${ic(SV[k].i,16)}${SV[k].n}</button>`).join('')}</div>
+  ${crew?'<div class="sm muted">Set by your TAZK dispatcher.</div>':''}</section>
+ <section class="card"><h3>Pay</h3><div class="muted sm">${crew?'Your pay for each job is shown on the assignment. Snow jobs with several visits pay per visit, and Season Pass jobs are already prepaid. For pay on site jobs, collect the amount shown and turn the cash in to TAZK.':'Partner Pros keep '+Math.round(PARTNER_PAY*100)+'% of each job value. You always see your payout before you accept.'}</div></section>
+ ${instRow()}
+ <button class="btn ghost" data-a="signout">Sign out</button>
+ <button class="btn ghost" data-a="reset">Reset demo data</button>`;
+}
+
+function render(){
+ if(!P.signedIn){$('#app').innerHTML=viewAuth();return}
+ const v=ui.tab==='jobs'?viewJobs():ui.tab==='earn'?viewEarnings():viewProfile();
+ $('#app').innerHTML=`<header class="top"><div class="top-in"><div class="brand">TAZK<b class="bang">!</b></div></div></header>
+ <main>${v}</main>
+ <nav class="bar" aria-label="Main"><div class="tabs">${[['jobs','Jobs','jobs'],['earn','Earnings','wallet'],['me','Profile','user']].map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]?'aria-current="page"':''}>${ic(t[2],24)}${t[1]}</button>`).join('')}</div></nav>`;
+}
+
+/* ---------- Welcome and sign in ---------- */
+const AUTH_DEMO=true; // Demo sign-in: no text or email is sent and any 4-digit code works. Connect a real sign-in service before real crew use it.
+const APPKEY='tazk-crew-apply-v1';
+function newAu(){return {step:'welcome',phone:'',email:'',find:'',code:'',err:'',id:'',kind:'phone',apName:'',apPhone:'',apZone:'Wheaton'}}
+const digits=s=>String(s||'').replace(/\D/g,'');
+function fmtPhone(v){const d=digits(v).slice(0,10);if(d.length<=3)return d;if(d.length<=6)return '('+d.slice(0,3)+') '+d.slice(3);return '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)}
+const focusSoon=sel=>setTimeout(()=>{const i=$(sel);if(i)i.focus()},60);
+const okEmail=e=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+function flakes(n){return Array.from({length:n},(_,i)=>{const sz=3+(i*5)%5;return `<span style="left:${(i*37)%100}%;width:${sz}px;height:${sz}px;opacity:${(.5+(i%4)*.15).toFixed(2)};animation-duration:${6+(i*7)%6}s;animation-delay:-${(i*3)%9}s;--y:${(i*29)%85}"></span>`}).join('')}
+function heroHtml(){
+ const cls=ui.splashDone?(ui.heroPlayed?'done':'play'):'pre';
+ return `<div class="hero ${cls}" role="img" aria-label="Illustration: two TAZK crew members with toolboxes in front of a home">
+  <svg viewBox="0 0 390 200" aria-hidden="true">
+   <rect width="390" height="200" fill="#BFD7EA"/>
+   <path d="M0 120 Q80 84 170 112 T390 100 V200 H0Z" fill="#D3E3C9"/>
+   <rect x="52" y="124" width="8" height="30" fill="#5A4636"/>
+   <polygon points="56,70 28,108 84,108" fill="#2F5D50"/><polygon points="56,92 22,134 90,134" fill="#2F5D50"/>
+   
+   <rect x="150" y="84" width="116" height="80" fill="#F4F1EA"/>
+   <rect x="238" y="56" width="12" height="24" fill="#0B0B0B"/>
+   <polygon points="140,88 208,34 276,88" fill="#0B0B0B"/>
+   
+   <rect x="198" y="120" width="22" height="44" rx="2" fill="#C8F23A"/>
+   <rect x="164" y="106" width="22" height="22" rx="2" fill="#9FB6C8"/><rect x="232" y="106" width="22" height="22" rx="2" fill="#9FB6C8"/>
+   <rect y="160" width="390" height="40" fill="#DDE8D2"/>
+   <g transform="translate(120 196) scale(1 1)"><g class="wk">
+    <rect x="-8" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/><rect x="1" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/>
+    <rect x="-12" y="-46" width="24" height="28" rx="7" fill="#0B0B0B"/>
+    <rect x="-12" y="-42" width="24" height="12" fill="#C8F23A"/><rect x="-12" y="-37" width="24" height="3" fill="#0B0B0B" opacity=".55"/>
+    <circle cx="0" cy="-55" r="8" fill="#E8B98F"/><path d="M-8.5 -56 a8.5 8.5 0 0 1 17 0z" fill="#0B0B0B"/><circle cx="0" cy="-65" r="3" fill="#C8F23A"/>
+    <path d="M6 -38 L14 -22" stroke="#0B0B0B" stroke-width="6" stroke-linecap="round"/>
+    <rect x="9" y="-22" width="18" height="12" rx="2" fill="#C8F23A" stroke="#0B0B0B" stroke-width="2"/><path d="M14 -22 v-4 h8 v4" fill="none" stroke="#0B0B0B" stroke-width="2"/>
+   </g></g><g transform="translate(300 196) scale(-1 1)"><g class="wk">
+    <rect x="-8" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/><rect x="1" y="-22" width="7" height="22" rx="2" fill="#1D1D1B"/>
+    <rect x="-12" y="-46" width="24" height="28" rx="7" fill="#0B0B0B"/>
+    <rect x="-12" y="-42" width="24" height="12" fill="#C8F23A"/><rect x="-12" y="-37" width="24" height="3" fill="#0B0B0B" opacity=".55"/>
+    <circle cx="0" cy="-55" r="8" fill="#E8B98F"/><path d="M-8.5 -56 a8.5 8.5 0 0 1 17 0z" fill="#0B0B0B"/><circle cx="0" cy="-65" r="3" fill="#C8F23A"/>
+    <path d="M6 -38 L14 -22" stroke="#0B0B0B" stroke-width="6" stroke-linecap="round"/>
+    <rect x="9" y="-22" width="18" height="12" rx="2" fill="#C8F23A" stroke="#0B0B0B" stroke-width="2"/><path d="M14 -22 v-4 h8 v4" fill="none" stroke="#0B0B0B" stroke-width="2"/>
+   </g></g>
+  </svg>
+  <span class="hero-badge">${ic('check',16,2.6)} Crew and Partner Pros</span></div>`;
+}
+function viewAuth(){
+ const au=ui.au,st=au.step;
+ const wrap=inner=>`<div class="wel">${inner}</div>`;
+ const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
+ const demo=AUTH_DEMO?'<div class="sm muted">Demo mode: no text or email is sent. Any 4-digit code works.</div>':'';
+ const back=`<div class="row" style="padding-top:max(16px,env(safe-area-inset-top,0px))"><button class="x" data-a="auback" aria-label="Back">${ic('back',20)}</button></div>`;
+ if(st==='welcome')return wrap(heroHtml()+`
+  <div class="col" style="gap:6px"><h1>Welcome to TAZK</h1><div class="muted">Sign in to see your jobs and earnings.</div></div>
+  <form data-form="auth" data-act="auphone" class="col" novalidate>
+   <div class="ph-row"><span class="cc" aria-label="Country code">US +1</span><label class="sr" for="auph">Phone number</label><input type="text" id="auph" data-i="auPhone" inputmode="tel" autocomplete="tel-national" placeholder="Phone number" value="${esc(au.phone)}"></div>
+   ${err}<button class="btn lime">Continue</button></form>
+  <div class="sep">or</div>
+  <div class="col" style="gap:10px">
+   <button class="sbtn" data-a="auemail">${ic('mail',20)} Continue with Email</button>
+   <button class="sbtn" data-a="aufind">${ic('search',20)} Find my account</button></div>
+  <div class="sep">New to TAZK?</div>
+  <button class="sbtn" data-a="auapply">Apply to join the Crew</button>
+  ${PARTNERS_OPEN?'':'<div class="sm muted" style="text-align:center">Independent Partner Pros are coming soon.</div>'}
+  <div class="sm muted">By continuing you agree to receive a verification code by text. Message and data rates may apply.</div>${demo}`);
+ if(st==='email')return wrap(back+`<h1>What's your email?</h1>
+  <form data-form="auth" data-act="auemailgo" class="col" novalidate><label class="sr" for="auem">Email</label><input type="text" id="auem" data-i="auEmail" inputmode="email" autocomplete="email" placeholder="Email address" value="${esc(au.email)}">${err}<button class="btn lime">Continue</button></form>`);
+ if(st==='find')return wrap(back+`<h1>Find my account</h1><div class="muted">Enter the phone number or email you used before.</div>
+  <form data-form="auth" data-act="aufindgo" class="col" novalidate><label class="sr" for="aufd">Phone or email</label><input type="text" id="aufd" data-i="auFind" autocomplete="username" placeholder="Phone number or email" value="${esc(au.find)}">${err}<button class="btn lime">Find account</button></form>`);
+ if(st==='code'){
+  const to=au.kind==='phone'?'+1 '+fmtPhone(au.id):au.id;
+  return wrap(back+`<h1>Enter the 4-digit code</h1><div class="muted">Sent to ${esc(to)}</div>
+   <form data-form="auth" data-act="auverify" class="col" novalidate><label class="sr" for="aucode">Verification code</label><input type="text" id="aucode" class="otp" data-i="auCode" inputmode="numeric" autocomplete="one-time-code" maxlength="4" placeholder="0000" value="${esc(au.code)}">${err}<button class="btn lime">Verify</button></form>
+   <button class="linkb" data-a="auresend">Resend code</button>${demo}`);
+ }
+ if(st==='apply')return wrap(back+`<h1>Apply to join the Crew</h1><div class="muted">Tell us a little about you. We will text you when your spot is ready.</div>
+  <form data-form="auth" data-act="auapplygo" class="col" novalidate>
+   <label class="lab" for="apn">Full name</label><input type="text" id="apn" data-i="apName" autocomplete="name" value="${esc(au.apName)}">
+   <label class="lab" for="apph">Phone number</label><input type="text" id="apph" data-i="apPhone" inputmode="tel" autocomplete="tel-national" value="${esc(au.apPhone)}">
+   <label class="lab" for="apz">Home base</label><select id="apz" data-c="apzone">${ZN.map(z=>`<option ${z===au.apZone?'selected':''}>${z}</option>`).join('')}</select>
+   ${err}<button class="btn lime">Send application</button></form>`);
+ return wrap(`<div style="padding-top:max(32px,env(safe-area-inset-top,0px))"></div><span class="pill" style="align-self:flex-start">${ic('check',14,3)} Application received</span><h1>Thanks${au.apName?', '+esc(au.apName.split(' ')[0]):''}!</h1><div class="muted">We will text you at ${esc(fmtPhone(au.apPhone))} when your Crew spot is ready.</div>
+  <button class="btn ghost" data-a="auback">Back to sign in</button>`);
+}
+function verifyCode(){
+ const au=ui.au;
+ if(digits(au.code).length!==4){au.err='Enter the 4-digit code.';render();return}
+ signIn();
+}
+function signIn(){P.signedIn=true;save();ui.au=newAu();ui.tab='jobs';render();window.scrollTo(0,0);setTimeout(maybeInstall,1500)}
+let tt;const toast=m=>{const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>{t.hidden=true},2600)};
+const typing=()=>{const a=document.activeElement;return a&&/INPUT|SELECT/.test(a.tagName)};
+
+
+/* ---------- Add to home screen ---------- */
+const INST_KEY='tazk-install-v1';
+let instDef=null,instTimer=null;
+const instRead=()=>{try{return JSON.parse(localStorage.getItem(INST_KEY))||{}}catch(e){return{}}};
+const instWrite=o=>{try{localStorage.setItem(INST_KEY,JSON.stringify(Object.assign(instRead(),o)))}catch(e){}};
+const isStandalone=()=>{try{return matchMedia('(display-mode: standalone)').matches||navigator.standalone===true}catch(e){return false}};
+const instPlat=()=>{const u=navigator.userAgent||'';if(/iPad|iPhone|iPod/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return 'ios';if(/Android/.test(u))return 'android';return 'other'};
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();instDef=e});
+window.addEventListener('appinstalled',()=>{instWrite({done:true});instHide()});
+function maybeInstall(){
+ const r=instRead();
+ if(isStandalone()||r.done||instPlat()==='other')return;
+ if(r.later&&Date.now()-r.later<3*864e5)return;
+ if((r.shown||0)>=3)return;
+ instWrite({shown:(r.shown||0)+1});instShow()
+}
+function instHtml(){
+ const p=instPlat(),ios=p==='ios',canNative=p==='android'&&!!instDef;
+ const rows=ios?['Copy','Add to Home Screen','Add Bookmark']:['Add to Home screen','Install app','Share'];
+ const hl=ios?1:1;
+ let steps,cycle,main,alt;
+ if(p==='other'){steps=[];cycle=[];main='<button class="btn lime" data-a="instok">Got it</button>';alt=''}
+ else if(ios){
+  steps=[[1,'Tap <b>Share</b> in the bar at the bottom of Safari.'],[2,'Scroll down and tap <b>Add to Home Screen</b>.'],[3,'Tap <b>Add</b>. TAZK Crew is now one tap away.']];cycle=[1,2,3];
+  main='<button class="btn lime" data-a="instok">Got it</button>';alt='<button class="linkb" data-a="instlater">Maybe later</button>'}
+ else if(canNative){
+  steps=[[2,'Tap <b>Install</b> below and confirm.'],[3,'Open TAZK Crew from your home screen.']];cycle=[2,3];
+  main='<button class="btn lime" data-a="instgo">Install TAZK Crew</button>';alt='<button class="linkb" data-a="instlater">Maybe later</button>'}
+ else{
+  steps=[[2,'Open the <b>⋮</b> menu in Chrome, then tap <b>Install app</b> or <b>Add to Home screen</b>.'],[3,'Open TAZK Crew from your home screen.']];cycle=[2,3];
+  main='<button class="btn lime" data-a="instok">Got it</button>';alt='<button class="linkb" data-a="instlater">Maybe later</button>'}
+ const mock=p==='other'?'':`<div class="ph" aria-hidden="true"><div class="ph-scr">
+   <div class="ph-app"><b>TAZK<i>!</i></b><span></span><span style="width:58%"></span><span style="width:78%"></span></div>
+   <div class="ph-bar"><u></u><u></u><u class="shr"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#0A84FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1"/></svg></u><u></u><u></u></div>
+   <div class="ph-tap"></div>
+   <div class="ph-sheet"><div>${rows[0]}</div><div class="hl">${rows[hl]}</div><div>${rows[2]}</div></div>
+   <div class="ph-home"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><div class="mw"><span class="me">!</span><em>TAZK Crew</em></div><i></i><i></i><i></i><i></i><i></i></div>
+  </div></div>`;
+ const list=steps.length?`<ol class="inst-st">${steps.map(s=>`<li data-n="${s[0]}"><span>${s[1]}</span></li>`).join('')}</ol>`:'<div class="muted">Open TAZK Crew on your phone, then add it to your home screen from the browser menu.</div>';
+ return {html:`<div class="inst-bg" data-a="instlater"></div>
+  <div class="inst-sh" role="dialog" aria-modal="true" aria-labelledby="inst-t" data-step="${cycle[0]||1}">
+   <h2 id="inst-t" style="margin:0">Keep TAZK Crew one tap away</h2>
+   <div class="muted">Your jobs and assignments, right on your home screen.</div>
+   ${mock}${list}
+   <div class="col" style="gap:6px">${main}${alt}</div>
+  </div>`,cycle}
+}
+function instShow(){
+ const box=document.getElementById('inst');if(!box)return;
+ const v=instHtml();box.innerHTML=v.html;box.classList.add('on');
+ clearInterval(instTimer);
+ if(v.cycle.length>1){let i=0;const sh=box.querySelector('.inst-sh');instTimer=setInterval(()=>{i=(i+1)%v.cycle.length;sh.setAttribute('data-step',v.cycle[i])},2400)}
+ setTimeout(()=>{const b=box.querySelector('.btn');if(b)b.focus()},50);
+}
+function instHide(){clearInterval(instTimer);const box=document.getElementById('inst');if(box){box.classList.remove('on');box.innerHTML=''}}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.getElementById('inst')&&document.getElementById('inst').classList.contains('on'))H.instlater()});
+try{if('serviceWorker' in navigator&&/^https?:/.test(location.protocol)&&window.top===window.self)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+function instRow(){
+ if(isStandalone())return '';
+ return `<div class="row between" style="gap:12px;margin-bottom:12px;flex-wrap:nowrap;align-items:center"><div style="flex:1;min-width:0"><b>Add TAZK Crew to your home screen</b><div class="sm muted">Jobs and assignments, one tap away.</div></div><button class="btn ghost" data-a="instshow" style="flex:none;width:auto;min-width:76px;padding-inline:18px">Add</button></div>`;
+}
+const H={
+ instshow:()=>instShow(),
+ instlater:()=>{instWrite({later:Date.now()});instHide()},
+ instok:()=>{instWrite({later:Date.now()});instHide()},
+ instgo:()=>{if(!instDef){instHide();return}const d=instDef;instDef=null;try{d.prompt();d.userChoice.then(c=>{instWrite(c&&c.outcome==='accepted'?{done:true}:{later:Date.now()});instHide()}).catch(()=>instHide())}catch(e){instHide()}},
+ auphone:()=>{const au=ui.au,d=digits(au.phone);if(d.length!==10){au.err='Enter a 10-digit US phone number.';render();focusSoon('#auph');return}au.err='';au.kind='phone';au.id=d;au.code='';au.step='code';render();focusSoon('#aucode')},
+ auemail:()=>{ui.au.step='email';ui.au.err='';render();focusSoon('#auem')},
+ auemailgo:()=>{const au=ui.au,e=(au.email||'').trim();if(!okEmail(e)){au.err='Enter a valid email address.';render();focusSoon('#auem');return}au.err='';au.kind='email';au.id=e;au.code='';au.step='code';render();focusSoon('#aucode')},
+ aufind:()=>{ui.au.step='find';ui.au.err='';render();focusSoon('#aufd')},
+ aufindgo:()=>{const au=ui.au,v=(au.find||'').trim();
+  if(v.indexOf('@')>=0){if(!okEmail(v)){au.err='Enter a valid email address.';render();return}au.kind='email';au.id=v}
+  else{const d=digits(v);if(d.length!==10){au.err='Enter a 10-digit US phone number or an email.';render();return}au.kind='phone';au.id=d}
+  au.err='';au.code='';au.step='code';render();focusSoon('#aucode')},
+ auverify:()=>verifyCode(),
+ auback:()=>{ui.au=newAu();render()},
+ auresend:()=>toast(AUTH_DEMO?'Demo: no code was sent. Any 4 digits work.':'Code sent'),
+ auapply:()=>{ui.au.step='apply';ui.au.err='';render();focusSoon('#apn')},
+ auapplygo:()=>{const au=ui.au;if((au.apName||'').trim().length<2){au.err='Enter your name.';render();focusSoon('#apn');return}
+  if(digits(au.apPhone).length!==10){au.err='Enter a 10-digit US phone number.';render();focusSoon("#apph");return}
+  try{localStorage.setItem(APPKEY,JSON.stringify({name:au.apName.trim(),phone:digits(au.apPhone),zone:au.apZone,at:Date.now()}))}catch(e){}
+  au.err='';au.step='applied';render();window.scrollTo(0,0)},
+ signout:()=>{P.signedIn=false;ui.offer=ui.active=ui.last=null;ui.queue=[];ui.nextAssign=0;ui.wait=0;P.online=false;save();ui.au=newAu();render();window.scrollTo(0,0)},
+ tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0)},
+ online:()=>{P.online=!P.online;if(!P.online){ui.offer=null;ui.wait=0;ui.queue=[];ui.nextAssign=0}save();render()},
+ snowon:()=>{if(!isCrew()&&!P.skills.includes('snow'))P.skills.push('snow');save();render()},
+ skip:()=>{ui.offer=null;ui.wait=Date.now()+3000;render()},
+ accept:()=>{ui.active=mkActive(ui.offer);ui.offer=null;render()},
+ start:a=>{const o=ui.queue[+a.i];if(!o)return;ui.queue.splice(+a.i,1);ui.active=mkActive(o);render();window.scrollTo(0,0)},
+ cant:a=>{ui.queue.splice(+a.i,1);ui.nextAssign=Date.now()+8000;render();toast("Sent back to dispatch. They will reassign it.")},
+ arrive:()=>{ui.active.stage='working';render()},
+ chk:a=>{ui.active.checks[+a.i]=!ui.active.checks[+a.i];render()},
+ finish:()=>{const a=ui.active;if(!checksFor(a).every((_,i)=>a.checks[i])||!a.photos.length)return;
+  const vis=a.visits||1,vp=jp(a);
+  const h={id:'h'+Date.now(),svc:a.svc,title:a.t+(vis>1?' · visit '+((a.done||0)+1)+' of '+vis:''),price:vp,zone:a.zone,pay:a.pay,at:Date.now(),payout:payout(vp),lvl:a.lvl,pass:a.pass};
+  P.history.unshift(h);P.balance=Math.round((P.balance+h.payout)*100)/100;
+  if(a.pay==='onsite')P.cash=Math.round((P.cash+owed(vp))*100)/100;
+  if(a.svc==='snow'&&vis>1&&(a.done||0)<vis-1){const n=Object.assign({},a,{done:(a.done||0)+1});n.win=SNOW_LV[a.lvl].v[n.done];['stage','st','etaMs','checks','photos'].forEach(k=>delete n[k]);ui.queue.push(n);toast('Next visit added to your assignments')}
+  save();ui.last=h;ui.active=null;render();window.scrollTo(0,0)},
+ next:()=>{ui.last=null;ui.wait=Date.now()+3000;ui.nextAssign=Date.now()+4000;render()},
+ cash:()=>{toast('Cash out of '+money(P.balance)+' requested (demo)');P.balance=0;save();render()},
+ turnin:()=>{P.cash=0;save();render();toast('Marked as turned in')},
+ skill:a=>{if(isCrew())return;const i=P.skills.indexOf(a.k);if(i>=0)P.skills.splice(i,1);else P.skills.push(a.k);save();render()},
+ reset:()=>{P=seed();P.signedIn=true;if(!PARTNERS_OPEN)P.type='staff';P.history.forEach(h=>{h.payout=payout(h.price)});P.balance=P.history.slice(0,2).reduce((a,h)=>a+h.payout,0);P.balanceSet=true;ui.offer=ui.active=ui.last=null;ui.queue=[];ui.nextAssign=0;save();render();toast('Demo data restored')}
+};
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a&&H[a.dataset.a])H[a.dataset.a](a.dataset)});
+document.addEventListener('input',e=>{const t=e.target,i=t.dataset.i;
+ if(i==='name'){P.name=t.value;save()}
+ else if(i==='auPhone'){t.value=fmtPhone(t.value);ui.au.phone=t.value}
+ else if(i==='auEmail')ui.au.email=t.value;
+ else if(i==='auFind')ui.au.find=t.value;
+ else if(i==='apName')ui.au.apName=t.value;
+ else if(i==='apPhone'){t.value=fmtPhone(t.value);ui.au.apPhone=t.value}
+ else if(i==='auCode'){const d=digits(t.value).slice(0,4);t.value=d;ui.au.code=d;if(d.length===4)setTimeout(verifyCode,200)}});
+document.addEventListener('submit',e=>{const f=e.target;if(f.dataset&&f.dataset.form==='auth'){e.preventDefault();const h=H[f.dataset.act];if(h)h({})}});
+document.addEventListener('change',e=>{
+ const t=e.target;
+ if(t.dataset.c==='type'&&PARTNERS_OPEN){P.type=t.value;ui.offer=null;ui.queue=[];ui.nextAssign=0;ui.wait=0;save();render()}
+ else if(t.dataset.c==='zone'){P.zone=t.value;save()}
+ else if(t.dataset.c==='apzone'&&ui.au)ui.au.apZone=t.value;
+ else if(t.id==='proof'&&ui.active){[...t.files].slice(0,6).forEach(f=>ui.active.photos.push(URL.createObjectURL(f)));render()}
+});
+
+setInterval(()=>{
+ if(!P.signedIn)return;
+ const now=Date.now();let ch=false;
+ if(P.online&&!ui.active&&!ui.last){
+  if(isCrew()){
+   if(ui.queue.length<3){
+    if(!ui.nextAssign)ui.nextAssign=now+3000;
+    if(now>=ui.nextAssign){const a=makeAssign();if(a){ui.queue.push(a);ch=true;toast('New assignment from dispatch')}ui.nextAssign=now+9000}
+   }
+  }else{
+   if(ui.offer&&now>ui.offer.exp){ui.offer=null;ui.wait=now+3000;ch=true}
+   else if(!ui.offer){if(!ui.wait)ui.wait=now+4000;if(now>=ui.wait){ui.offer=makeOffer();ui.wait=0;ch=!!ui.offer}}
+  }
+ }
+ if(!isCrew()&&ui.offer)ch=true;
+ if(ui.active&&ui.active.stage==='enroute')ch=true;
+ if(ch&&ui.tab==='jobs'&&!typing())render();
+},1000);
+ui.au=newAu();
+render();
+(function(){const sp=document.getElementById('splash');if(!sp)return;
+ const rm=window.matchMedia&&matchMedia('(prefers-reduced-motion:reduce)').matches;let done=false;
+ function go(){if(done)return;done=true;sp.classList.add('out');const ap=$('#app');ap.classList.add('enter');ui.splashDone=true;render();setTimeout(()=>{ui.heroPlayed=true},2200);setTimeout(()=>{sp.remove();ap.classList.remove('enter')},650)}
+ sp.addEventListener('click',go);setTimeout(go,rm?500:2200);
+})();
+instWrite({visits:(instRead().visits||0)+1});
+if((instRead().visits||0)>=2&&P.signedIn)setTimeout(maybeInstall,5000);
+})();
+</script>
+</body>
+</html>
