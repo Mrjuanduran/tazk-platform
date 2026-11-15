@@ -315,10 +315,12 @@ img{max-width:100%}
 <script>
 (()=>{
 'use strict';
-const KEY='tazk-mvp-v2',AKEY='tazk-account-v1';
-const PAY_ON_SITE=true; // set to false to hide "Pay on site" once customers trust the app
-const SNOW_WINDOW_HOURS=6;   // our promise: snow cleared within 6 hours after the snow stops
-const SNOW_ALERT_IN=1;       // alert customers when this many inches or more are forecast
+// LIVE: real accounts (Supabase Auth) and real orders (TAZK API). Set LIVE=false to go back to the offline demo.
+const LIVE=true,API_URL='https://tazk-api.onrender.com',SB_URL='https://uxqaxsudsgfzvlduwjff.supabase.co',SB_KEY='sb_publishable_RsVkM32iXoHTmms5Q1T19w_QZbXYTbM';
+const KEY=LIVE?'tazk-live-v1':'tazk-mvp-v2',AKEY=LIVE?'tazk-live-acct-v1':'tazk-account-v1';
+let PAY_ON_SITE=true; // set to false to hide "Pay on site" once customers trust the app
+let SNOW_WINDOW_HOURS=6;   // our promise: snow cleared within 6 hours after the snow stops
+let SNOW_ALERT_IN=1;       // alert customers when this many inches or more are forecast
 // Snow pricing = live forecast (inches) x the service level the customer picks, capped. All numbers are starting values to tune.
 const SNOW_PRICING={
  on:true,
@@ -334,8 +336,8 @@ const SNOW_PRICING={
  afterHours:24,minTrace:0.1,cap:3.5};
 const SNOW_OPS={crews:4,perCrewHour:2,pendingJobs:null}; // pendingJobs: put the real count of pending snow jobs here (later fed from dispatch). null means unknown, so only very strong storms trigger a delay notice.
 const SVC_OFF=['junk','handyman','turnover']; // Services switched off for now. They show as Coming soon and cannot be booked. Remove a key to turn it back on.
-const AUTH_DEMO=true;        // Demo sign-in: no text or email is sent and any 4-digit code works. Connect a real sign-in service before taking real customers.
-const DEMO_TOOLS=true;       // shows "Demo: storm preview" in Account. Set to false at launch.
+const AUTH_DEMO=!LIVE;        // Demo sign-in: no text or email is sent and any 4-digit code works. Connect a real sign-in service before taking real customers.
+const DEMO_TOOLS=!LIVE;       // shows "Demo: storm preview" in Account. Set to false at launch.
 const CITY={'Wheaton':{lat:41.866,lon:-88.107},'Glen Ellyn':{lat:41.878,lon:-88.067},'Naperville':{lat:41.786,lon:-88.147},'Carol Stream':{lat:41.913,lon:-88.135},'Glendale Heights':{lat:41.914,lon:-88.080}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -399,10 +401,11 @@ const PLANS_ALL=[
  {id:'road',name:'Winter Roadside Club',price:9,per:'per month',rec:true,desc:'Lower prices on battery boosts all winter.'}
 ];
 const PLANS=PLANS_ALL.filter(p=>!(p.id==='land'&&SVC_OFF.includes('handyman')));
-const STATUS={dispatching:'Matching an operator',nopro:'Dispatcher is assigning',offered:'Operator notified',enroute:'On the way',working:'Working',done:'Done'};
+const STATUS={dispatching:'Matching an operator',nopro:'Dispatcher is assigning',offered:'Operator notified',enroute:'On the way',working:'Working',done:'Done',cancelled:'Cancelled'};
 
 /* ---------- State ---------- */
 function seed(){
+ if(LIVE)return {jobs:[],providers:[],plans:[],cfg:{base:{}},seq:1};
  const now=Date.now();
  const providers=[
   {id:'p1',name:'Marcus R.',type:'staff',skills:['junk','handyman','turnover'],rating:4.9,zone:'Wheaton',online:true,demo:true},
@@ -432,6 +435,29 @@ A=Object.assign(newAcct(),A||{});
 if(!PAY_ON_SITE&&A.pay==='onsite')A.pay='card';
 if(A.city!=='__other'&&!ZONES[A.city])A.city='Wheaton';
 const saveA=()=>{try{localStorage.setItem(AKEY,JSON.stringify(A))}catch(e){}};
+/* ---------- Session and API (LIVE) ---------- */
+const SKEY='tazk-session-v1';let SES=null,CARD_ON=false;
+try{SES=JSON.parse(localStorage.getItem(SKEY)||'null')}catch(e){SES=null}
+const saveSes=()=>{try{if(SES)localStorage.setItem(SKEY,JSON.stringify(SES));else localStorage.removeItem(SKEY)}catch(e){}};
+async function sbAuth(path,body){
+ const r=await fetch(SB_URL+'/auth/v1/'+path,{method:'POST',headers:{'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Could not complete that. Try again.');
+ return j}
+const setSes=j=>{SES={access:j.access_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000-60000};saveSes()};
+async function token(){
+ if(!SES)return null;
+ if(Date.now()>SES.exp){try{setSes(await sbAuth('token?grant_type=refresh_token',{refresh_token:SES.refresh}))}catch(e){SES=null;saveSes();return null}}
+ return SES.access}
+async function api(path,opt){
+ opt=opt||{};const t=await token();
+ if(!t)throw Object.assign(new Error('Please sign in again.'),{code:401});
+ let r;
+ try{r=await fetch(API_URL+path,{method:opt.method||'GET',headers:Object.assign({'Authorization':'Bearer '+t},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined})}
+ catch(e){throw Object.assign(new Error('Could not reach TAZK. Check your connection and try again.'),{code:0})}
+ let j=null;try{j=await r.json()}catch(e){}
+ if(!r.ok){const m=j&&j.detail;throw Object.assign(new Error(typeof m==='string'?m:'Something went wrong. Try again.'),{code:r.status})}
+ return j}
 function applyTheme(){const r=document.documentElement,t=A.theme;
  if(t==='system'){if(r.dataset.tazkSet){r.removeAttribute('data-theme');delete r.dataset.tazkSet}}
  else{r.setAttribute('data-theme',t);r.dataset.tazkSet='1'}}
@@ -741,7 +767,7 @@ function viewAlerts(){
 }
 
 /* ---------- Welcome, sign up and sign in ---------- */
-function newAu(){return {step:'welcome',phone:'',email:'',find:'',nm:'',code:'',err:'',id:'',kind:'phone'}}
+function newAu(){return {step:'welcome',phone:'',email:'',find:'',nm:'',code:'',err:'',id:'',kind:'phone',mode:'in',pw:'',busy:false}}
 const digits=s=>String(s||'').replace(/\D/g,'');
 function fmtPhone(v){const d=digits(v).slice(0,10);if(d.length<=3)return d;if(d.length<=6)return '('+d.slice(0,3)+') '+d.slice(3);return '('+d.slice(0,3)+') '+d.slice(3,6)+'-'+d.slice(6)}
 const focusSoon=sel=>setTimeout(()=>{const i=$(sel);if(i)i.focus()},60);
@@ -804,8 +830,23 @@ function heroHtml(){
   <div class="flakes" aria-hidden="true">${flakes(26)}</div>
   <span class="hero-badge">${ic('snow',16,2.4)} Snow removal from ${money(S.cfg.base.snow??SVC.snow.base)}</span></div>`;
 }
+function viewLogin(){
+ const au=ui.au,up=au.mode==='up';
+ const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
+ return `<div class="wel">${heroHtml()}
+  <div class="col" style="gap:6px"><h1>${up?'Create your account':'Welcome to TAZK'}</h1><div class="muted">Life happens. We handle it.</div></div>
+  <form data-form="auth" data-act="lgo" class="col" novalidate>
+   ${up?`<label class="sr" for="lnm">Full name</label><input type="text" id="lnm" data-i="auName" autocomplete="name" placeholder="Full name" value="${esc(au.nm)}">`:''}
+   <label class="sr" for="lem">Email</label><input type="text" id="lem" data-i="auEmail" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(au.email)}">
+   <label class="sr" for="lpw">Password</label><input type="password" id="lpw" data-i="auPw" autocomplete="${up?'new-password':'current-password'}" placeholder="Password, 8 or more characters" value="${esc(au.pw)}" style="width:100%;background:var(--surface);border:1px solid transparent;border-radius:14px;padding:13px 14px;min-height:48px">
+   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'One moment...':(up?'Create account':'Sign in')}</button></form>
+  <button class="linkb" data-a="lmode">${up?'I already have an account':'New to TAZK? Create an account'}</button>
+  ${up?'':'<button class="linkb" data-a="lreset">Forgot your password?</button>'}
+  <div class="sm muted">By continuing you agree to TAZK's terms and privacy policy.</div></div>`;
+}
 function viewAuth(){
  const au=ui.au,st=au.step;
+ if(LIVE&&st!=='name')return viewLogin();
  const wrap=inner=>`<div class="wel">${inner}</div>`;
  const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
  const demo=AUTH_DEMO?'<div class="sm muted">Demo mode: no text or email is sent. Any 4-digit code works.</div>':'';
@@ -872,7 +913,7 @@ function avatarHtml(sz){
 function payOpts(sel,act){
  const o=[];
  if(PAY_ON_SITE)o.push(['onsite','cash','Pay on site','Pay your operator when the job is done. Nothing due today.']);
- o.push(['card','card','Card in the app','Pay when you book. Demo: nothing is charged.']);
+ if(!LIVE)o.push(['card','card','Card in the app','Pay when you book. Demo: nothing is charged.']);else if(CARD_ON)o.push(['card','card','Card in the app','Pay when you book.']);
  return `<div class="col" style="gap:8px">${o.map(x=>`<button class="pay ${sel===x[0]?'on':''}" aria-pressed="${sel===x[0]}" data-a="${act}" data-v="${x[0]}"><span class="ico">${ic(x[1],22)}</span><span style="min-width:0"><b>${x[2]}</b><br><span class="sm muted">${x[3]}</span></span><i class="rad"></i></button>`).join('')}</div>`;
 }
 function resizePhoto(file,cb){
@@ -1019,7 +1060,7 @@ function viewQuote(){
   <div class="row between" style="font-size:20px"><b>Total, price locked</b><b class="num">${money(q.total)}</b></div>
  </section>
  ${d.err?`<div class="err" role="alert">${esc(d.err)}</div>`:''}
- <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out?'disabled':''}>${out?'Not available in your area yet':'Book now for '+money(q.total)}</button>
+ <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out||ui.booking?'disabled':''}>${out?'Not available in your area yet':ui.booking?'Booking...':'Book now for '+money(q.total)}</button>
   <div class="sm muted" style="text-align:center">${d.pay==='onsite'?'Pay your operator on site. Nothing due today.':'Demo mode, no card is charged'}</div></div></div>`;
 }
 
@@ -1096,7 +1137,7 @@ function viewPlans(){
    <div class="sm" style="opacity:.8">${p.per}</div><div>${p.desc}</div>
    ${p.incl?`<ul class="inc">${p.incl.map(t=>`<li>${t}</li>`).join('')}</ul>`:''}
    ${p.rules?`<details class="rules" open><summary>The rules, in plain words</summary><ul class="inc">${p.rules.map(t=>`<li>${t}</li>`).join('')}</ul></details>`:''}
-   <button class="btn ${has?'ghost':''}" ${has?'disabled':''} data-a="plan" data-p="${p.id}" ${btn&&!has?`style="${btn}"`:''}>${has?'Subscribed':'Get this plan'}</button></section>`}).join('')}`;
+   <button class="btn ${has?'ghost':''}" ${has?'disabled':''} data-a="plan" data-p="${p.id}" ${btn&&!has?`style="${btn}"`:''}>${has?'Subscribed':(LIVE?'Request this plan':'Get this plan')}</button></section>`}).join('')}`;
 }
 
 /* ---------- Render ---------- */
@@ -1136,6 +1177,7 @@ function addItem(svc,pre){
 }
 function book(){
  const d=ui.draft;
+ if(LIVE)return bookLive();
  if(d.zone==='__other'){d.err='TAZK is not available in your area yet. It is coming soon.';render();return}
  if(!d.address.trim()){d.err='Add the street address so the operator can find you.';render();return}
  if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
@@ -1147,6 +1189,99 @@ function book(){
    whenText:l.it.svc==='snow'?snowWhen(q.sc):wt,status:'dispatching',t:Date.now(),provider:null,created:Date.now(),mine:true,photos:d.photos.length,notes:d.notes,pay:d.pay,declined:[],storm:l.it.svc==='snow'?{mult:q.sc.active?q.sc.mult:1,tier:q.sc.active?q.sc.tier.label:'No snow forecast',phase:q.sc.phase,inches:Math.round(q.sc.inches*10)/10,lvl:l.lvl}:null});
  });
  save();ui.order=order;ui.screen='track';ui.draft=newDraft();ui.aiText='';ui.aiMsg='';render();window.scrollTo(0,0);toast('Booked. Finding your operator.');setTimeout(maybeInstall,2500);
+}
+
+/* ---------- LIVE data ---------- */
+const SVID={},SVSLUG={},SIZEKEY={cleaning:['studio','1bed','2bed','3bed'],turnover:['studio','1bed','2bed','3bed'],junk:['item','few','garage','truck'],handyman:['1h','2h','half']};
+const RTKEY='tazk-rt-v1';
+const rtLoad=()=>{try{return JSON.parse(localStorage.getItem(RTKEY)||'{}')||{}}catch(e){return {}}};
+function applyConfig(c,svcs){
+ try{
+  if(svcs){const on=new Set(svcs.map(x=>x.slug));SVC_OFF.length=0;Object.keys(SVC).forEach(k=>{if(!on.has(k))SVC_OFF.push(k)});
+   S.cfg={base:{}};svcs.forEach(x=>{SVID[x.slug]=x.id;SVSLUG[x.id]=x.slug;if(x.base_price!=null)S.cfg.base[x.slug]=+x.base_price})}
+  if(c){PAY_ON_SITE=!!c.payOnSite;CARD_ON=!!c.cardEnabled;SNOW_WINDOW_HOURS=c.snowWindowHours;RUSH.asap=c.rush.asap;RUSH.today=c.rush.today;
+   const sn=c.snow;SNOW_PRICING.on=sn.on;SNOW_PRICING.tiers=sn.tiers.map(t=>({max:t.max>=99?Infinity:t.max,label:t.label,mult:t.mult}));
+   Object.keys(sn.levels).forEach(k=>{if(SNOW_PRICING.levels[k])SNOW_PRICING.levels[k].mult=sn.levels[k].mult});
+   SNOW_PRICING.afterHours=sn.afterHours;SNOW_PRICING.minTrace=sn.minTrace;SNOW_PRICING.cap=sn.cap;SNOW_ALERT_IN=sn.alertIn;
+   if(c.pass)PLANS_ALL.forEach(p=>{if(p.id==='snow'&&c.pass.season)p.price=c.pass.season.price;if(p.id==='vip'&&c.pass.vip)p.price=c.pass.vip.price});
+   if(!PAY_ON_SITE&&A.pay==='onsite')A.pay='card'}
+ }catch(e){}
+}
+const SRV_STATUS={pending:'dispatching',confirmed:'dispatching',assigned:'offered',en_route:'enroute',in_progress:'working',completed:'done',cancelled:'cancelled'};
+function mapJob(r){
+ const svc=SVSLUG[r.service_id];if(!svc||!SVC[svc])return null;
+ const o=r.options||{},sv=SVC[svc],st=r.storm||null;
+ let sizeLabel='';
+ if(svc==='snow'){const lv=SNOW_PRICING.levels[r.level||'standard'];sizeLabel=(lv?lv.label:'Standard')+' · '+(st&&st.active?fmtIn(st.inches)+' forecast':'no snow forecast')}
+ else if(sv.sizes&&o.size){const i=(SIZEKEY[svc]||[]).indexOf(o.size);if(i>=0&&sv.sizes[i])sizeLabel=sv.sizes[i][0]}
+ const extras=(sv.addons||[]).filter(a=>o.addons&&o.addons[a[0]]).map(a=>a[1]+(a[3]&&o.addons[a[0]]>1?' x'+o.addons[a[0]]:'')).join(', ');
+ const wm=r.when_mode;
+ const whenT=svc==='snow'?'Next storm':wm==='asap'?'ASAP':wm==='today'?'Today':wm==='date'&&r.requested_at?fmtDate(String(r.requested_at).slice(0,10)):'Tomorrow';
+ return {id:r.id,order:o.batch||r.id,svc,sizeLabel,extras,price:+r.price||0,zone:r.zone||r.city||'',address:r.address||'',whenText:whenT,
+  status:SRV_STATUS[r.status]||'dispatching',t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,created:Date.parse(r.created_at)||Date.now(),
+  doneAt:r.completed_at?Date.parse(r.completed_at):undefined,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
+  storm:svc==='snow'&&st?{mult:st.active?st.mult:1,tier:st.active?st.tier:'No snow forecast',phase:st.phase,inches:st.inches,lvl:r.level||'standard'}:null}
+}
+let JOBS_BUSY=false;
+async function refreshJobs(initial){
+ if(!LIVE||!SES||JOBS_BUSY)return;JOBS_BUSY=true;
+ try{
+  const rows=await api('/requests'),rt=rtLoad(),prev={};S.jobs.forEach(j=>{prev[j.id]=j});
+  const before=S.jobs.map(j=>j.id+j.status+j.price).join('|');
+  S.jobs=rows.map(mapJob).filter(Boolean).map(j=>{j.rating=rt[j.id]||0;j.noted=prev[j.id]?prev[j.id].noted:(initial?j.status:undefined);return j});
+  const after=S.jobs.map(j=>j.id+j.status+j.price).join('|');
+  save();if(before!==after&&!typing())render();
+ }catch(e){if(e.code===401||e.code===403)forceOut(e.message)}
+ finally{JOBS_BUSY=false}
+}
+function forceOut(msg){SES=null;saveSes();A.signedIn=false;saveA();S.jobs=[];ui.au=newAu();ui.au.err=msg||'';ui.screen='home';ui.tab='home';render()}
+async function bootLive(){
+ try{
+  const me=await api('/me');
+  if(me.role!=='customer'){forceOut('This account is for the TAZK '+(me.role==='crew'?'Crew':'Admin')+' app. Use a customer account here.');return}
+  if(!A.name)A.name=me.full_name||'';
+  A.signedIn=true;saveA();
+  const r=await Promise.all([api('/services'),api('/config')]);applyConfig(r[1],r[0]);
+  await refreshJobs(true);
+ }catch(e){
+  if(e.code===401||e.code===403){forceOut(e.message);return}
+  toast(e.message||'Could not reach TAZK.');
+ }
+ render();
+}
+function reqBody(d,l,batch,pay){
+ const it=l.it,svc=it.svc,add={};
+ Object.keys(it.add||{}).forEach(k=>{const v=it.add[k];if(v)add[k]=typeof v==='number'?v:1});
+ const opt={addons:add,batch};
+ if(svc!=='snow'&&SIZEKEY[svc]&&SIZEKEY[svc][it.size])opt.size=SIZEKEY[svc][it.size];
+ const b={service_slug:svc,address:d.address.trim(),city:d.zone,state:'IL',zone:d.zone,options:opt,pay_method:pay,use_pass:svc==='snow'};
+ if(d.notes&&d.notes.trim())b.notes=d.notes.trim();
+ if(svc==='snow')b.level=it.lvl||'standard';
+ else{b.when_mode=d.when;if(d.when==='date'&&d.date)b.requested_at=new Date(d.date+'T09:00:00').toISOString()}
+ return b}
+async function bookLive(){
+ const d=ui.draft;
+ if(d.zone==='__other'){d.err='TAZK is not available in your area yet. It is coming soon.';render();return}
+ if(!d.address.trim()){d.err='Add the street address so the operator can find you.';render();return}
+ if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
+ if(ui.booking)return;
+ ui.booking=true;d.err='';render();
+ const q=quote(d),batch='b'+Date.now(),pay=CARD_ON?d.pay:'onsite',bodies=q.lines.map(l=>reqBody(d,l,batch,pay)),made=[];
+ try{
+  const qs=await Promise.all(bodies.map(b=>api('/quote',{method:'POST',body:{service_slug:b.service_slug,level:b.level,when_mode:b.when_mode,options:b.options,use_pass:b.use_pass}})));
+  const srv=qs.reduce((a,x)=>a+x.quote.total,0),applied=qs.some(x=>x.pass_applied);
+  if(!applied&&srv>q.total+0.5&&d.okTotal!==srv){d.okTotal=srv;d.err='The price is now '+money(srv)+' because the forecast changed. Review it and tap Book again.';ui.booking=false;render();return}
+  for(const b of bodies)made.push(await api('/requests',{method:'POST',body:b}));
+  made.map(mapJob).filter(Boolean).forEach(j=>{j.rating=0;S.jobs.push(j)});
+  save();ui.order=batch;ui.screen='track';ui.draft=newDraft();ui.aiText='';ui.aiMsg='';ui.booking=false;render();window.scrollTo(0,0);
+  toast('Booked. We are finding your crew.');setTimeout(maybeInstall,2500);
+ }catch(e){
+  ui.booking=false;
+  if(made.length){made.map(mapJob).filter(Boolean).forEach(j=>S.jobs.push(j));save();d.err=e.message+' Part of your order may already be booked. Check Activity before trying again.'}
+  else d.err=e.message;
+  if(e.code===401){forceOut(e.message);return}
+  render();
+ }
 }
 
 /* ---------- Add to home screen ---------- */
@@ -1252,10 +1387,26 @@ const H={
   au.err='';au.code='';au.step='code';render();focusSoon('#aucode')},
  auverify:()=>verifyCode(),
  auback:()=>{ui.au.step='welcome';ui.au.err='';render()},
+lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
+ lreset:async()=>{const em=(ui.au.email||'').trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ui.au.err='Type your email above first, then tap Forgot your password.';render();return}
+  try{await sbAuth('recover',{email:em});ui.au.err='';render();toast('If that email has an account, we sent a reset link.')}catch(e){ui.au.err=e.message;render()}},
+ lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase(),pw=au.pw||'';
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();return}
+  if(pw.length<8){au.err='Use at least 8 characters for your password.';render();return}
+  if(au.mode==='up'&&(au.nm||'').trim().length<2){au.err='Enter your name.';render();return}
+  au.busy=true;au.err='';render();
+  try{
+   let j;
+   if(au.mode==='up'){j=await sbAuth('signup',{email:em,password:pw,data:{full_name:au.nm.trim()}});
+    if(!j.access_token){au.busy=false;au.mode='in';au.err='Check your email to confirm your account, then sign in.';render();return}}
+   else j=await sbAuth('token?grant_type=password',{email:em,password:pw});
+   setSes(j);A.email=em;if(au.mode==='up')A.name=au.nm.trim();A.signedIn=true;saveA();ui.au=newAu();render();await bootLive();window.scrollTo(0,0)
+  }catch(e){au.busy=false;au.err=/Invalid login/i.test(e.message)?'Wrong email or password.':/already registered/i.test(e.message)?'That email already has an account. Sign in instead.':e.message;render()}},
  auresend:()=>toast(AUTH_DEMO?'Demo: no code was sent. Any 4 digits work.':'Code sent'),
  auname:()=>{const v=(ui.au.nm||'').trim();if(v.length<2){ui.au.err='Enter your name.';render();focusSoon('#aunm');return}A.name=v;saveA();ui.au=newAu();render();window.scrollTo(0,0)},
  auskip:()=>{ui.au=newAu();render();window.scrollTo(0,0)},
- signout:()=>{A.signedIn=false;saveA();ui.au=newAu();ui.tab='home';ui.screen='home';render();window.scrollTo(0,0)},
+ signout:()=>{if(LIVE){SES=null;saveSes();S.jobs=[];}A.signedIn=false;saveA();ui.au=newAu();ui.tab='home';ui.screen='home';render();window.scrollTo(0,0)},
  alerts:()=>{ui.unreadIds=new Set(N.items.filter(n=>!n.read).map(n=>n.id));N.items.forEach(n=>{n.read=true});saveN();ui.screen='alerts';render();window.scrollTo(0,0)},
  chat:()=>{ensureGreeting();ui.screen='chat';render();scrollChat(false)},
  enpush:()=>askPush(),
@@ -1263,11 +1414,11 @@ const H={
  sim:a=>{A.sim=a.v;saveA();Object.keys(N.keys).forEach(k=>{if(/storm-sim/.test(k))delete N.keys[k]});saveN();checkStormNotes();render()},
  delask:()=>{ui.delAsk=true;render()},
  delno:()=>{ui.delAsk=false;render()},
- delyes:()=>{try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch(e){}
-  S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast('Your account data was deleted')},
+ delyes:()=>{if(LIVE){SES=null;saveSes()}try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch(e){}
+  S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast(LIVE?'Signed out and local data cleared. To delete your TAZK account, contact us.':'Your account data was deleted')},
  track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
- rate:a=>{const j=S.jobs.find(x=>x.id===a.j);j.rating=+a.n;save();render()},
- plan:a=>{S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
+ rate:a=>{const j=S.jobs.find(x=>x.id===a.j);j.rating=+a.n;if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}}save();render()},
+ plan:a=>{if(LIVE){toast('Season passes are in a private pilot. We will reach out to you soon.');return}S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
  accept:a=>{const j=S.jobs.find(x=>x.id===a.j);setStatus(j,'enroute');render()},
  decline:a=>{const j=S.jobs.find(x=>x.id===a.j);(j.declined=j.declined||[]).push(j.provider);j.provider=null;dispatch(j);save();render()},
  arrive:a=>{setStatus(S.jobs.find(x=>x.id===a.j),'working');render()},
@@ -1290,6 +1441,7 @@ document.addEventListener('input',e=>{
  else if(t.dataset.i==='auEmail')ui.au.email=t.value;
  else if(t.dataset.i==='auFind')ui.au.find=t.value;
  else if(t.dataset.i==='auName')ui.au.nm=t.value;
+ else if(t.dataset.i==='auPw')ui.au.pw=t.value;
  else if(t.dataset.i==='auCode'){const d=digits(t.value).slice(0,4);t.value=d;ui.au.code=d;if(d.length===4)setTimeout(verifyCode,200)}
  else if(t.dataset.i==='aaddress'){A.address=t.value;saveA()}
  else if(t.dataset.f){A[t.dataset.f]=t.value;saveA()}
@@ -1310,7 +1462,7 @@ document.addEventListener('change',e=>{
 /* ---------- Simulation tick ---------- */
 setInterval(()=>{
  let ch=false;const now=Date.now();
- S.jobs.forEach(j=>{
+ (LIVE?[]:S.jobs).forEach(j=>{
   const el=now-(j.t||now);
   if(j.status==='dispatching'&&el>2000){dispatch(j);ch=true}
   else if(ui.sim&&j.status==='offered'&&el>3500){setStatus(j,'enroute');ch=true}
@@ -1324,6 +1476,9 @@ setInterval(()=>{
  if((ch||watching)&&!typing())render();
 },1000);
 
+if(LIVE){A.signedIn=!!SES;saveA();if(SES)bootLive();
+ setInterval(()=>{if(!document.hidden)refreshJobs(false)},12000);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshJobs(false)})}
 render();
 loadForecast();setInterval(loadForecast,30*60*1000);
 (function(){const s=document.getElementById('splash');if(!s)return;
