@@ -5,7 +5,12 @@ from typing import Optional
 
 import httpx
 
-from fastapi import FastAPI, Depends, HTTPException, Header
+from fastapi import (
+    FastAPI,
+    Depends,
+    HTTPException
+)
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from supabase import create_client
@@ -42,6 +47,17 @@ app.add_middleware(
 )
 
 
+# --------------------------------------------------
+# AUTHENTICATION SCHEME
+# --------------------------------------------------
+
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+# --------------------------------------------------
+# MODELS
+# --------------------------------------------------
+
 class RequestCreate(BaseModel):
     service_id: str
     address: str = Field(min_length=3, max_length=500)
@@ -67,15 +83,17 @@ class StatusUpdate(BaseModel):
 # AUTHENTICATION
 # --------------------------------------------------
 
-def get_user(authorization: Optional[str] = Header(None)):
+def get_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)
+):
 
-    if not authorization or not authorization.startswith("Bearer "):
+    if not credentials:
         raise HTTPException(
             status_code=401,
             detail="Missing access token"
         )
 
-    token = authorization.split(" ", 1)[1].strip()
+    token = credentials.credentials.strip()
 
     if not token:
         raise HTTPException(
@@ -83,7 +101,7 @@ def get_user(authorization: Optional[str] = Header(None)):
             detail="Empty access token"
         )
 
-    # Validate the access token directly with Supabase Auth.
+    # Validate access token with Supabase Auth.
     try:
         response = httpx.get(
             f"{SUPABASE_URL}/auth/v1/user",
@@ -130,7 +148,7 @@ def get_user(authorization: Optional[str] = Header(None)):
             detail="Invalid authentication response"
         )
 
-    # Load the user's TAZK profile.
+    # Load TAZK profile.
     try:
         profile = (
             db.table("profiles")
