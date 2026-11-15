@@ -12,6 +12,7 @@ LON = float(os.getenv("WEATHER_LON", "-88.1070"))
 
 DEFAULT_CONFIG = {
     "payOnSite": True,
+    "cardEnabled": False,   # turn on only after Stripe is connected
     "snowWindowHours": 6,
     "zones": ["Wheaton", "Glen Ellyn", "Naperville", "Carol Stream", "Glendale Heights"],
     "rush": {"asap": 0.25, "today": 0.10, "tomorrow": 0.0, "date": 0.0},

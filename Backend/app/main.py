@@ -332,6 +332,8 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
     cfg = get_config()
     if body.pay_method == "onsite" and not cfg["payOnSite"]:
         raise HTTPException(status_code=400, detail="Pay on site is not available right now")
+    if body.pay_method == "card" and not cfg.get("cardEnabled"):
+        raise HTTPException(status_code=400, detail="Card payments open soon. Choose pay on site")
     if body.zone and body.zone not in cfg["zones"]:
         raise HTTPException(status_code=400, detail="We are not in that city yet")
     try:
