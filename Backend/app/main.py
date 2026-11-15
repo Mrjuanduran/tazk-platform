@@ -115,6 +115,7 @@ class ShiftBody(BaseModel):
 class ApplicationBody(BaseModel):
     full_name: str = Field(min_length=2, max_length=120)
     phone: str = Field(min_length=7, max_length=30)
+    email: Optional[str] = Field(default=None, max_length=200)
     zone: Optional[str] = Field(default=None, max_length=60)
     skills: Optional[str] = Field(default=None, max_length=200)
 
@@ -667,10 +668,22 @@ def decide_application(app_id: str, decision: str, user=Depends(get_user)):
     status = "approved" if decision == "approve" else "declined"
     upd = {"status": status}
     if decision == "approve":
-        p = db.table("profiles").select("id").eq("phone", a[0]["phone"]).limit(1).execute().data
-        if p:
-            db.table("profiles").update({"role": "crew"}).eq("id", p[0]["id"]).execute()
-            upd["user_id"] = p[0]["id"]
+        uid = None
+        email = (a[0].get("email") or "").strip().lower()
+        if email:
+            try:   # the person may already have an account with this email
+                for u in db.auth.admin.list_users():
+                    if (getattr(u, "email", "") or "").lower() == email:
+                        uid = u.id
+                        break
+            except Exception as e:
+                print(f"TAZK_APPROVE_LOOKUP_ERROR: {type(e).__name__}: {e}", flush=True)
+        if not uid:
+            p = db.table("profiles").select("id").eq("phone", a[0]["phone"]).limit(1).execute().data
+            uid = p[0]["id"] if p else None
+        if uid:
+            db.table("profiles").update({"role": "crew"}).eq("id", uid).execute()
+            upd["user_id"] = uid
     db.table("crew_applications").update(upd).eq("id", app_id).execute()
     return {"status": status, "linked_account": "user_id" in upd}
 
