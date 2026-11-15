@@ -256,6 +256,8 @@ def load_service(service_id=None, slug=None):
     r = q.limit(1).execute()
     if not r.data:
         raise HTTPException(status_code=400, detail="Service is unavailable")
+    if not r.data[0].get("base_price") or float(r.data[0]["base_price"]) <= 0:
+        raise HTTPException(status_code=400, detail="This service has no price yet")
     return r.data[0]
 
 
