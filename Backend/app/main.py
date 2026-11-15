@@ -1,20 +1,17 @@
-
+import hmac
 import os
-from datetime import datetime
-from typing import Optional
+import time
+from datetime import datetime, timedelta
+from typing import Any, Optional
 
 import httpx
-
-from fastapi import (
-    FastAPI,
-    Depends,
-    HTTPException
-)
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from supabase import create_client
 
+from . import pricing as pr
 
 # --------------------------------------------------
 # SUPABASE CONFIGURATION
@@ -23,12 +20,10 @@ from supabase import create_client
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_ANON_KEY = os.environ["SUPABASE_ANON_KEY"]
 SUPABASE_SERVICE_ROLE_KEY = os.environ["SUPABASE_SERVICE_ROLE_KEY"]
+CRON_SECRET = os.getenv("CRON_SECRET", "")
+SEASON = os.getenv("TAZK_SEASON", "2026-27")
 
-db = create_client(
-    SUPABASE_URL,
-    SUPABASE_SERVICE_ROLE_KEY
-)
-
+db = create_client(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
 
 # --------------------------------------------------
 # FASTAPI
@@ -36,37 +31,30 @@ db = create_client(
 
 app = FastAPI(
     title="TAZK API",
-    version="1.1.0",
-    description="Central API for TAZK Customer, Crew and Admin"
+    version="1.2.0",
+    description="Central API for TAZK Customer, Crew and Admin",
 )
 
-origins = os.getenv(
-    "TAZK_ALLOWED_ORIGINS",
-    "http://localhost:3000,http://localhost:8000"
-).split(",")
+origins = os.getenv("TAZK_ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:8000").split(",")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[x.strip() for x in origins if x.strip()],
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
-
-# --------------------------------------------------
-# AUTHENTICATION SCHEME
-# --------------------------------------------------
-
 bearer_scheme = HTTPBearer(auto_error=False)
-
 
 # --------------------------------------------------
 # MODELS
 # --------------------------------------------------
 
+
 class RequestCreate(BaseModel):
-    service_id: str
+    service_id: Optional[str] = None
+    service_slug: Optional[str] = None
     address: str = Field(min_length=3, max_length=500)
     city: Optional[str] = None
     state: Optional[str] = None
@@ -75,7 +63,22 @@ class RequestCreate(BaseModel):
     longitude: Optional[float] = Field(default=None, ge=-180, le=180)
     requested_at: Optional[datetime] = None
     notes: Optional[str] = Field(default=None, max_length=3000)
-    photos: list[str] = Field(default_factory=list)
+    photos: list[str] = Field(default_factory=list, max_length=12)
+    # new: the server decides the price from these, never from the client
+    zone: Optional[str] = None
+    level: Optional[str] = None                      # snow only
+    when_mode: Optional[str] = None                  # asap | today | tomorrow | date
+    options: dict[str, Any] = Field(default_factory=dict)   # {"size": "2bed", "addons": {"fridge": 1}}
+    pay_method: str = "onsite"
+    use_pass: bool = False
+
+
+class QuoteBody(BaseModel):
+    service_slug: str
+    level: Optional[str] = None
+    when_mode: Optional[str] = None
+    options: dict[str, Any] = Field(default_factory=dict)
+    use_pass: bool = False
 
 
 class AssignmentCreate(BaseModel):
@@ -86,133 +89,135 @@ class StatusUpdate(BaseModel):
     status: str
 
 
+class VisitDone(BaseModel):
+    photos: list[str] = Field(default_factory=list, max_length=12)
+
+
+class ShiftBody(BaseModel):
+    online: bool
+    zone: Optional[str] = None
+
+
+class ApplicationBody(BaseModel):
+    full_name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=7, max_length=30)
+    zone: Optional[str] = Field(default=None, max_length=60)
+    skills: Optional[str] = Field(default=None, max_length=200)
+
+
+class ConfigBody(BaseModel):
+    config: dict[str, Any]
+
+
+class ServicePatch(BaseModel):
+    active: Optional[bool] = None
+    base_price: Optional[float] = Field(default=None, ge=0, le=100000)
+
+
+class PassCreate(BaseModel):
+    customer_id: str
+    type: str
+
+
 # --------------------------------------------------
 # AUTHENTICATION
 # --------------------------------------------------
 
-def get_user(
-    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)
-):
 
+def get_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)):
     if not credentials:
-        raise HTTPException(
-            status_code=401,
-            detail="Missing access token"
-        )
-
+        raise HTTPException(status_code=401, detail="Missing access token")
     token = credentials.credentials.strip()
-
     if not token:
-        raise HTTPException(
-            status_code=401,
-            detail="Empty access token"
-        )
-
+        raise HTTPException(status_code=401, detail="Empty access token")
     try:
         response = httpx.get(
             f"{SUPABASE_URL}/auth/v1/user",
-            headers={
-                "apikey": SUPABASE_ANON_KEY,
-                "Authorization": f"Bearer {token}"
-            },
-            timeout=15.0
+            headers={"apikey": SUPABASE_ANON_KEY, "Authorization": f"Bearer {token}"},
+            timeout=15.0,
         )
-
     except httpx.RequestError:
-        raise HTTPException(
-            status_code=503,
-            detail="Authentication service unavailable"
-        )
-
+        raise HTTPException(status_code=503, detail="Authentication service unavailable")
     if response.status_code in (401, 403):
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid or expired session"
-        )
-
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
     if response.status_code != 200:
-        raise HTTPException(
-            status_code=503,
-            detail="Could not validate authentication"
-        )
-
+        raise HTTPException(status_code=503, detail="Could not validate authentication")
     try:
-        auth_user = response.json()
-        user_id = auth_user.get("id")
-
-        if not user_id:
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid user identity"
-            )
-
-    except HTTPException:
-        raise
-
+        user_id = response.json().get("id")
     except Exception:
-        raise HTTPException(
-            status_code=502,
-            detail="Invalid authentication response"
-        )
-
+        raise HTTPException(status_code=502, detail="Invalid authentication response")
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid user identity")
     try:
-        profile = (
-            db.table("profiles")
-            .select("*")
-            .eq("id", user_id)
-            .maybe_single()
-            .execute()
-        )
-
-        if not profile.data:
-            raise HTTPException(
-                status_code=403,
-                detail="User profile not found"
-            )
-
-        return profile.data
-
-    except HTTPException:
-        raise
-
+        profile = db.table("profiles").select("*").eq("id", user_id).limit(1).execute()
     except Exception as e:
-        print(
-            f"TAZK_PROFILE_ERROR: {type(e).__name__}: {repr(e)}",
-            flush=True
-        )
-
-        raise HTTPException(
-            status_code=500,
-            detail="Could not load user profile"
-        )
+        print(f"TAZK_PROFILE_ERROR: {type(e).__name__}: {repr(e)}", flush=True)
+        raise HTTPException(status_code=500, detail="Could not load user profile")
+    if not profile.data:
+        raise HTTPException(status_code=403, detail="User profile not found")
+    return profile.data[0]
 
 
 def require_role(user, roles):
     if user["role"] not in roles:
-        raise HTTPException(
-            status_code=403,
-            detail="Insufficient permissions"
-        )
+        raise HTTPException(status_code=403, detail="Insufficient permissions")
+
+
+def fail(tag, e, detail, code=500):
+    print(f"TAZK_{tag}: {type(e).__name__}: {repr(e)}", flush=True)
+    raise HTTPException(status_code=code, detail=detail)
+
+
+# --------------------------------------------------
+# CONFIG (edited by the admin, read by every app)
+# --------------------------------------------------
+
+_cfg = {"t": 0.0, "v": None}
+
+
+def get_config(force=False):
+    if not force and _cfg["v"] is not None and time.time() - _cfg["t"] < 30:
+        return _cfg["v"]
+    try:
+        r = db.table("app_config").select("value").eq("key", "config").limit(1).execute()
+        stored = r.data[0]["value"] if r.data else {}
+    except Exception as e:
+        print(f"TAZK_CONFIG_ERROR: {type(e).__name__}: {repr(e)}", flush=True)
+        stored = {}
+    _cfg["v"] = pr.deep_merge(pr.DEFAULT_CONFIG, stored)
+    _cfg["t"] = time.time()
+    return _cfg["v"]
+
+
+def validate_config(c: dict):
+    """Light sanity checks so a typo in the admin can not break pricing."""
+    s = c.get("snow", {})
+    for t in s.get("tiers", []):
+        if not (0 < float(t["mult"]) <= 10 and float(t["max"]) > 0):
+            raise HTTPException(400, "Invalid storm tier")
+    for k, lv in s.get("levels", {}).items():
+        if not (0 < float(lv["mult"]) <= 10):
+            raise HTTPException(400, "Invalid level multiplier for " + k)
+    if "cap" in s and not (1 <= float(s["cap"]) <= 10):
+        raise HTTPException(400, "Invalid price cap")
+    for k, v in c.get("rush", {}).items():
+        if not (0 <= float(v) <= 2):
+            raise HTTPException(400, "Invalid rush surcharge")
 
 
 # --------------------------------------------------
 # GENERAL
 # --------------------------------------------------
 
+
 @app.get("/")
 def root():
-    return {
-        "name": "TAZK API",
-        "status": "online"
-    }
+    return {"name": "TAZK API", "status": "online"}
 
 
 @app.get("/health")
 def health():
-    return {
-        "status": "healthy",
-        "service": "tazk-api"
-    }
+    return {"status": "healthy", "service": "tazk-api"}
 
 
 @app.get("/me")
@@ -220,356 +225,484 @@ def me(user=Depends(get_user)):
     return user
 
 
+@app.get("/config")
+def read_config(user=Depends(get_user)):
+    c = get_config()
+    # customers do not need the cost side of the pass table
+    if user["role"] != "admin":
+        c = {k: v for k, v in c.items() if k != "pass"} | {"pass": {k: v for k, v in c["pass"].items() if k in ("season", "vip")}}
+    return c
+
+
+@app.get("/storm")
+def storm(user=Depends(get_user)):
+    return pr.storm_ctx(get_config())
+
+
 # --------------------------------------------------
 # SERVICES
 # --------------------------------------------------
 
+
 @app.get("/services")
 def list_services(user=Depends(get_user)):
-
-    result = (
-        db.table("services")
-        .select("*")
-        .eq("active", True)
-        .order("name")
-        .execute()
-    )
-
+    result = db.table("services").select("*").eq("active", True).order("sort_order").order("name").execute()
     return result.data
+
+
+def load_service(service_id=None, slug=None):
+    q = db.table("services").select("*").eq("active", True)
+    q = q.eq("id", service_id) if service_id else q.eq("slug", slug)
+    r = q.limit(1).execute()
+    if not r.data:
+        raise HTTPException(status_code=400, detail="Service is unavailable")
+    return r.data[0]
+
+
+# --------------------------------------------------
+# PASSES
+# --------------------------------------------------
+
+
+def find_pass(customer_id, slug, level, storm_key):
+    """An active pass that can cover this storm (right level, under the cap, storm not used yet)."""
+    if slug != "snow":
+        return None
+    r = db.table("season_passes").select("*").eq("customer_id", customer_id).eq("status", "active").eq("season", SEASON).execute()
+    for p in r.data or []:
+        cfg_p = get_config()["pass"][p["type"]]
+        if cfg_p["level"] != level or p["storms_used"] >= p["storms_cap"]:
+            continue
+        if storm_key:
+            used = db.table("pass_storm_uses").select("id").eq("pass_id", p["id"]).eq("storm_key", storm_key).limit(1).execute()
+            if used.data:
+                continue
+        return p
+    return None
+
+
+# --------------------------------------------------
+# QUOTE (no write)
+# --------------------------------------------------
+
+
+def build_quote(user, body_slug, base, level, when_mode, options, use_pass):
+    cfg = get_config()
+    ctx = pr.storm_ctx(cfg) if body_slug == "snow" else {"active": False, "phase": "none", "inches": 0, "tier": None, "mult": 1.0, "key": None}
+    pass_row = None
+    if use_pass and body_slug == "snow" and user["role"] == "customer":
+        pass_row = find_pass(user["id"], body_slug, level or "standard", ctx.get("key"))
+    try:
+        q = pr.quote(cfg, body_slug, base, options, level, when_mode, ctx, pass_row["type"] if pass_row else None)
+    except pr.QuoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return q, ctx, pass_row
+
+
+@app.post("/quote")
+def quote_route(body: QuoteBody, user=Depends(get_user)):
+    svc = load_service(slug=body.service_slug)
+    q, ctx, p = build_quote(user, body.service_slug, svc["base_price"] or 0, body.level, body.when_mode, body.options, body.use_pass)
+    return {"quote": q, "storm": ctx, "pass_applied": bool(p)}
 
 
 # --------------------------------------------------
 # CUSTOMER REQUESTS
 # --------------------------------------------------
 
+
+def when_to_requested_at(body: RequestCreate):
+    now = datetime.now(pr.CHI)
+    if body.when_mode in (None, "asap", "today"):
+        return now
+    if body.when_mode == "tomorrow":
+        return (now + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    return body.requested_at
+
+
 @app.post("/requests", status_code=201)
-def create_request(
-    body: RequestCreate,
-    user=Depends(get_user)
-):
-
+def create_request(body: RequestCreate, user=Depends(get_user)):
     require_role(user, ["customer"])
-
     if (body.latitude is None) != (body.longitude is None):
-        raise HTTPException(
-            status_code=400,
-            detail="Latitude and longitude must be provided together"
-        )
-
+        raise HTTPException(status_code=400, detail="Latitude and longitude must be provided together")
+    if not body.service_id and not body.service_slug:
+        raise HTTPException(status_code=400, detail="Pick a service")
+    if body.pay_method not in ("onsite", "card"):
+        raise HTTPException(status_code=400, detail="Invalid payment method")
+    cfg = get_config()
+    if body.pay_method == "onsite" and not cfg["payOnSite"]:
+        raise HTTPException(status_code=400, detail="Pay on site is not available right now")
+    if body.zone and body.zone not in cfg["zones"]:
+        raise HTTPException(status_code=400, detail="We are not in that city yet")
     try:
-        service = (
-            db.table("services")
-            .select("id")
-            .eq("id", body.service_id)
-            .eq("active", True)
-            .execute()
+        svc = load_service(body.service_id, body.service_slug)
+        slug = svc.get("slug") or body.service_slug
+        if not slug:
+            raise HTTPException(status_code=400, detail="Service is not configured")
+        level = (body.level or "standard") if slug == "snow" else None
+        when_mode = "next_storm" if slug == "snow" else (body.when_mode or "tomorrow")
+        q, ctx, pass_row = build_quote(user, slug, svc["base_price"] or 0, level, when_mode, body.options, body.use_pass)
+
+        payload = body.model_dump(exclude_none=True, exclude={"service_slug", "use_pass", "options", "when_mode", "level", "requested_at", "pay_method"})
+        payload.update(
+            service_id=svc["id"], customer_id=user["id"], level=level, when_mode=when_mode, options=body.options,
+            requested_at=(when_to_requested_at(body).isoformat() if when_to_requested_at(body) else None),
+            price=q["total"], price_breakdown=q, storm=(ctx if slug == "snow" else None),
+            pay_method=("card" if pass_row else body.pay_method), pay_status=("prepaid" if pass_row and q["total"] == 0 else "unpaid"),
+            visits_total=q["visits"], pass_id=(pass_row["id"] if pass_row else None),
         )
-
-        if not service.data:
-            raise HTTPException(
-                status_code=400,
-                detail="Service is unavailable"
-            )
-
-        payload = body.model_dump(exclude_none=True)
-        payload["customer_id"] = user["id"]
-
-        result = (
-            db.table("service_requests")
-            .insert(payload)
-            .execute()
-        )
-
+        payload = {k: v for k, v in payload.items() if v is not None}
+        result = db.table("service_requests").insert(payload).execute()
         if not result.data:
-            raise HTTPException(
-                status_code=500,
-                detail="Request was not created"
-            )
+            raise HTTPException(status_code=500, detail="Request was not created")
+        req = result.data[0]
 
-        return result.data[0]
+        labels = cfg["snow"]["levels"][level]["visits"] if slug == "snow" else ["Visit"]
+        per = round(q["total"] / len(labels), 2)
+        db.table("job_visits").insert(
+            [{"request_id": req["id"], "visit_no": i + 1, "label": lab, "amount": per} for i, lab in enumerate(labels)]
+        ).execute()
 
+        if pass_row and ctx.get("key"):
+            counts = ctx["inches"] >= cfg["snow"]["passCountsAt"]   # light snow does not use up a storm
+            if counts:
+                db.table("pass_storm_uses").insert({"pass_id": pass_row["id"], "storm_key": ctx["key"], "request_id": req["id"]}).execute()
+                db.table("season_passes").update({"storms_used": pass_row["storms_used"] + 1}).eq("id", pass_row["id"]).execute()
+        return req
     except HTTPException:
         raise
-
     except Exception as e:
-        print(
-            f"TAZK_CREATE_REQUEST_ERROR: {type(e).__name__}: {repr(e)}",
-            flush=True
-        )
+        fail("CREATE_REQUEST_ERROR", e, "Could not create service request")
 
-        raise HTTPException(
-            status_code=500,
-            detail="Could not create service request"
-        )
-
-
-# --------------------------------------------------
-# LIST REQUESTS
-# --------------------------------------------------
 
 @app.get("/requests")
 def list_requests(user=Depends(get_user)):
-
     role = user["role"]
-
-    # ADMIN: All requests
     if role == "admin":
-
-        result = (
-            db.table("service_requests")
-            .select("*")
-            .order("created_at", desc=True)
-            .execute()
-        )
-
-        return result.data
-
-    # CUSTOMER: Only own requests
+        return db.table("service_requests").select("*").order("created_at", desc=True).execute().data
     if role == "customer":
-
-        result = (
-            db.table("service_requests")
-            .select("*")
-            .eq("customer_id", user["id"])
-            .order("created_at", desc=True)
-            .execute()
-        )
-
-        return result.data
-
-    # CREW: All available jobs + own assigned jobs
+        return db.table("service_requests").select("*").eq("customer_id", user["id"]).order("created_at", desc=True).execute().data
     if role == "crew":
+        available = db.table("service_requests").select("*").in_("status", ["pending", "confirmed"]).order("created_at").execute()
+        assignments = db.table("job_assignments").select("request_id").eq("crew_user_id", user["id"]).execute()
+        ids = [i["request_id"] for i in (assignments.data or [])]
+        mine = []
+        if ids:
+            mine = db.table("service_requests").select("*").in_("id", ids).order("created_at").execute().data or []
+        by_id = {i["id"]: i for i in (available.data or [])}
+        by_id.update({i["id"]: i for i in mine})
+        return sorted(by_id.values(), key=lambda i: i.get("created_at") or "")
+    raise HTTPException(status_code=403, detail="Role not enabled")
 
-        available = (
-            db.table("service_requests")
-            .select("*")
-            .in_("status", ["pending", "confirmed"])
-            .order("created_at", desc=False)
-            .execute()
-        )
 
-        assignments = (
-            db.table("job_assignments")
-            .select("request_id")
-            .eq("crew_user_id", user["id"])
-            .execute()
-        )
+def can_see(user, req):
+    if user["role"] == "admin" or req["customer_id"] == user["id"]:
+        return True
+    if user["role"] == "crew":
+        if req["status"] in ("pending", "confirmed"):
+            return True
+        a = db.table("job_assignments").select("id").eq("request_id", req["id"]).eq("crew_user_id", user["id"]).limit(1).execute()
+        return bool(a.data)
+    return False
 
-        assigned_ids = [
-            item["request_id"]
-            for item in (assignments.data or [])
-        ]
 
-        assigned_requests = []
-
-        if assigned_ids:
-            assigned_result = (
-                db.table("service_requests")
-                .select("*")
-                .in_("id", assigned_ids)
-                .order("created_at", desc=False)
-                .execute()
-            )
-
-            assigned_requests = assigned_result.data or []
-
-        # Combine without duplicates
-        requests_by_id = {}
-
-        for item in available.data or []:
-            requests_by_id[item["id"]] = item
-
-        for item in assigned_requests:
-            requests_by_id[item["id"]] = item
-
-        return sorted(
-            requests_by_id.values(),
-            key=lambda item: item.get("created_at") or ""
-        )
-
-    raise HTTPException(
-        status_code=403,
-        detail="Role not enabled"
-    )
+@app.get("/requests/{request_id}")
+def get_request(request_id: str, user=Depends(get_user)):
+    r = db.table("service_requests").select("*").eq("id", request_id).limit(1).execute()
+    if not r.data or not can_see(user, r.data[0]):
+        raise HTTPException(status_code=404, detail="Request not found")
+    visits = db.table("job_visits").select("*").eq("request_id", request_id).order("visit_no").execute().data
+    a = db.table("job_assignments").select("crew_user_id,assigned_at").eq("request_id", request_id).limit(1).execute().data
+    return {**r.data[0], "visits": visits, "assignment": a[0] if a else None}
 
 
 # --------------------------------------------------
-# AUTOMATIC CREW CLAIM
+# CREW
 # --------------------------------------------------
+
 
 @app.post("/requests/{request_id}/claim")
-def claim_request(
-    request_id: str,
-    user=Depends(get_user)
-):
-
+def claim_request(request_id: str, user=Depends(get_user)):
     require_role(user, ["crew"])
-
     try:
-        result = db.rpc(
-            "claim_service_request",
-            {
-                "p_request_id": request_id,
-                "p_crew_user_id": user["id"]
-            }
-        ).execute()
-
-        data = result.data
-
+        data = db.rpc("claim_service_request", {"p_request_id": request_id, "p_crew_user_id": user["id"]}).execute().data
         if isinstance(data, dict) and not data.get("claimed"):
-            raise HTTPException(
-                status_code=409,
-                detail="This job is no longer available"
-            )
-
+            raise HTTPException(status_code=409, detail="This job is no longer available")
         return data
-
     except HTTPException:
         raise
-
     except Exception as e:
-        print(
-            f"TAZK_CLAIM_REQUEST_ERROR: {type(e).__name__}: {repr(e)}",
-            flush=True
-        )
+        fail("CLAIM_REQUEST_ERROR", e, "Could not claim service request")
 
-        raise HTTPException(
-            status_code=500,
-            detail="Could not claim service request"
-        )
-
-
-# --------------------------------------------------
-# ADMIN MANUAL ASSIGNMENT
-# --------------------------------------------------
 
 @app.post("/requests/{request_id}/assign")
-def assign_request(
-    request_id: str,
-    body: AssignmentCreate,
-    user=Depends(get_user)
-):
-
+def assign_request(request_id: str, body: AssignmentCreate, user=Depends(get_user)):
     require_role(user, ["admin"])
-
+    crew = db.table("profiles").select("id,role").eq("id", body.crew_user_id).limit(1).execute().data
+    if not crew or crew[0]["role"] != "crew":
+        raise HTTPException(status_code=400, detail="User is not an active Crew member")
     try:
-        crew = (
-            db.table("profiles")
-            .select("id,role")
-            .eq("id", body.crew_user_id)
-            .single()
-            .execute()
-        )
-
-        if crew.data["role"] != "crew":
-            raise HTTPException(
-                status_code=400,
-                detail="User is not an active Crew member"
-            )
-
-        request = (
-            db.table("service_requests")
-            .select("id,status")
-            .eq("id", request_id)
-            .single()
-            .execute()
-        )
-
-        if request.data["status"] not in ["pending", "confirmed"]:
-            raise HTTPException(
-                status_code=409,
-                detail="Request cannot be assigned"
-            )
-
-        db.table("job_assignments").insert({
-            "request_id": request_id,
-            "crew_user_id": body.crew_user_id
-        }).execute()
-
-        db.table("service_requests").update({
-            "status": "assigned"
-        }).eq("id", request_id).execute()
-
-        return {
-            "status": "assigned",
-            "request_id": request_id
-        }
-
-    except HTTPException:
-        raise
-
+        data = db.rpc("assign_service_request", {"p_request_id": request_id, "p_crew_user_id": body.crew_user_id}).execute().data
     except Exception as e:
-        print(
-            f"TAZK_ASSIGN_ERROR: {type(e).__name__}: {repr(e)}",
-            flush=True
-        )
+        fail("ASSIGN_ERROR", e, "Request already assigned or assignment failed", 409)
+    if isinstance(data, dict) and not data.get("assigned"):
+        raise HTTPException(status_code=409, detail="Request cannot be assigned")
+    return {"status": "assigned", "request_id": request_id}
 
-        raise HTTPException(
-            status_code=409,
-            detail="Request already assigned or assignment failed"
-        )
-
-
-# --------------------------------------------------
-# UPDATE REQUEST STATUS
-# --------------------------------------------------
 
 @app.patch("/requests/{request_id}/status")
-def update_request_status(
-    request_id: str,
-    body: StatusUpdate,
-    user=Depends(get_user)
-):
-
-    allowed = [
-        "en_route",
-        "in_progress",
-        "completed",
-        "cancelled"
-    ]
-
+def update_request_status(request_id: str, body: StatusUpdate, user=Depends(get_user)):
+    allowed = ["en_route", "in_progress", "completed", "cancelled"]
     if body.status not in allowed:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid status"
-        )
-
+        raise HTTPException(status_code=400, detail="Invalid status")
+    req = db.table("service_requests").select("id,customer_id,status").eq("id", request_id).limit(1).execute().data
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    req = req[0]
     if user["role"] == "admin":
         pass
-
     elif user["role"] == "crew":
-
-        assignment = (
-            db.table("job_assignments")
-            .select("id")
-            .eq("request_id", request_id)
-            .eq("crew_user_id", user["id"])
-            .execute()
-        )
-
-        if not assignment.data:
-            raise HTTPException(
-                status_code=403,
-                detail="Request not assigned to you"
-            )
-
+        a = db.table("job_assignments").select("id").eq("request_id", request_id).eq("crew_user_id", user["id"]).execute()
+        if not a.data:
+            raise HTTPException(status_code=403, detail="Request not assigned to you")
+        if body.status in ("completed", "cancelled"):
+            raise HTTPException(status_code=403, detail="Complete jobs by finishing their visits")
+    elif user["role"] == "customer":
+        # a customer can cancel their own job until the crew is on the way
+        if req["customer_id"] != user["id"] or body.status != "cancelled" or req["status"] not in ("pending", "confirmed", "assigned"):
+            raise HTTPException(status_code=403, detail="Not authorized")
     else:
-        raise HTTPException(
-            status_code=403,
-            detail="Not authorized"
-        )
-
-    result = (
-        db.table("service_requests")
-        .update({"status": body.status})
-        .eq("id", request_id)
-        .execute()
-    )
-
+        raise HTTPException(status_code=403, detail="Not authorized")
+    result = db.table("service_requests").update({"status": body.status}).eq("id", request_id).execute()
     if not result.data:
-        raise HTTPException(
-            status_code=404,
-            detail="Request not found"
-        )
-
+        raise HTTPException(status_code=404, detail="Request not found")
     return result.data[0]
+
+
+@app.post("/requests/{request_id}/visits/{visit_no}/complete")
+def complete_visit(request_id: str, visit_no: int, body: VisitDone, user=Depends(get_user)):
+    """The crew finishes one visit. When the last visit is done the job is completed and any cash is added to what the crew owes TAZK."""
+    require_role(user, ["crew", "admin"])
+    if user["role"] == "crew":
+        a = db.table("job_assignments").select("id").eq("request_id", request_id).eq("crew_user_id", user["id"]).execute()
+        if not a.data:
+            raise HTTPException(status_code=403, detail="Request not assigned to you")
+    try:
+        req = db.table("service_requests").select("*").eq("id", request_id).limit(1).execute().data
+        if not req:
+            raise HTTPException(status_code=404, detail="Request not found")
+        req = req[0]
+        if req["status"] in ("completed", "cancelled"):
+            raise HTTPException(status_code=409, detail="This job is already closed")
+        visits = db.table("job_visits").select("*").eq("request_id", request_id).order("visit_no").execute().data
+        v = next((x for x in visits if x["visit_no"] == visit_no), None)
+        if not v:
+            raise HTTPException(status_code=404, detail="Visit not found")
+        if v["status"] == "done":
+            raise HTTPException(status_code=409, detail="Visit already done")
+        if any(x["status"] != "done" for x in visits if x["visit_no"] < visit_no):
+            raise HTTPException(status_code=409, detail="Finish the earlier visit first")
+        db.table("job_visits").update({"status": "done", "crew_user_id": user["id"], "photos": body.photos,
+                                       "completed_at": datetime.now(pr.CHI).isoformat()}).eq("id", v["id"]).execute()
+        done = sum(1 for x in visits if x["status"] == "done") + 1
+        upd = {"visits_done": done}
+        finished = done >= len(visits)
+        if finished:
+            upd.update(status="completed", completed_at=datetime.now(pr.CHI).isoformat())
+            if req["pay_method"] == "onsite" and req["pay_status"] == "unpaid":
+                upd["pay_status"] = "collected"
+                cs = db.table("crew_status").select("*").eq("user_id", user["id"]).limit(1).execute().data
+                owed = float(req["price"] or 0)
+                if cs:
+                    db.table("crew_status").update({"cash_owed": float(cs[0]["cash_owed"]) + owed}).eq("user_id", user["id"]).execute()
+                else:
+                    db.table("crew_status").insert({"user_id": user["id"], "cash_owed": owed}).execute()
+        else:
+            upd["status"] = "assigned"   # waits for the next visit
+        db.table("service_requests").update(upd).eq("id", request_id).execute()
+        return {"request_id": request_id, "visit_no": visit_no, "visits_done": done, "completed": finished}
+    except HTTPException:
+        raise
+    except Exception as e:
+        fail("COMPLETE_VISIT_ERROR", e, "Could not complete the visit")
+
+
+@app.post("/crew/shift")
+def crew_shift(body: ShiftBody, user=Depends(get_user)):
+    require_role(user, ["crew"])
+    row = {"user_id": user["id"], "online": body.online, "updated_at": datetime.now(pr.CHI).isoformat()}
+    if body.zone:
+        row["zone"] = body.zone
+    db.table("crew_status").upsert(row, on_conflict="user_id").execute()
+    return {"online": body.online}
+
+
+@app.get("/crew/me")
+def crew_me(user=Depends(get_user)):
+    require_role(user, ["crew"])
+    cs = db.table("crew_status").select("*").eq("user_id", user["id"]).limit(1).execute().data
+    return cs[0] if cs else {"user_id": user["id"], "online": False, "cash_owed": 0}
+
+
+# crew applications: the applicant may not have an account yet, so this is open, with a small per-IP limit
+_hits: dict[str, list[float]] = {}
+
+
+@app.post("/crew/applications", status_code=201)
+def apply_to_crew(body: ApplicationBody, request: Request):
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "x")).split(",")[0].strip()
+    now = time.time()
+    _hits[ip] = [t for t in _hits.get(ip, []) if now - t < 3600]
+    if len(_hits[ip]) >= 5:
+        raise HTTPException(status_code=429, detail="Too many applications. Try again later")
+    _hits[ip].append(now)
+    try:
+        db.table("crew_applications").insert(body.model_dump(exclude_none=True)).execute()
+    except Exception as e:
+        fail("APPLICATION_ERROR", e, "Could not save the application")
+    return {"status": "received"}
+
+
+# --------------------------------------------------
+# ADMIN
+# --------------------------------------------------
+
+
+@app.put("/admin/config")
+def save_config(body: ConfigBody, user=Depends(get_user)):
+    require_role(user, ["admin"])
+    merged = pr.deep_merge(pr.DEFAULT_CONFIG, body.config)
+    validate_config(merged)
+    db.table("app_config").upsert({"key": "config", "value": body.config, "updated_at": datetime.now(pr.CHI).isoformat(), "updated_by": user["id"]}, on_conflict="key").execute()
+    get_config(force=True)
+    return get_config()
+
+
+@app.patch("/admin/services/{service_id}")
+def patch_service(service_id: str, body: ServicePatch, user=Depends(get_user)):
+    require_role(user, ["admin"])
+    upd = body.model_dump(exclude_none=True)
+    if not upd:
+        raise HTTPException(status_code=400, detail="Nothing to change")
+    r = db.table("services").update(upd).eq("id", service_id).execute()
+    if not r.data:
+        raise HTTPException(status_code=404, detail="Service not found")
+    return r.data[0]
+
+
+@app.get("/admin/services")
+def admin_services(user=Depends(get_user)):
+    require_role(user, ["admin"])
+    return db.table("services").select("*").order("sort_order").execute().data
+
+
+@app.get("/admin/crew")
+def admin_crew(user=Depends(get_user)):
+    require_role(user, ["admin"])
+    people = db.table("profiles").select("id,full_name,phone").eq("role", "crew").execute().data or []
+    status = {s["user_id"]: s for s in (db.table("crew_status").select("*").execute().data or [])}
+    return [{**p, "online": status.get(p["id"], {}).get("online", False), "zone": status.get(p["id"], {}).get("zone"),
+             "cash_owed": float(status.get(p["id"], {}).get("cash_owed", 0))} for p in people]
+
+
+@app.post("/admin/crew/{crew_id}/turn-in")
+def crew_turn_in(crew_id: str, user=Depends(get_user)):
+    require_role(user, ["admin"])
+    db.table("crew_status").update({"cash_owed": 0}).eq("user_id", crew_id).execute()
+    return {"status": "ok"}
+
+
+@app.get("/admin/applications")
+def admin_applications(user=Depends(get_user)):
+    require_role(user, ["admin"])
+    return db.table("crew_applications").select("*").eq("status", "new").order("created_at").execute().data
+
+
+@app.post("/admin/applications/{app_id}/{decision}")
+def decide_application(app_id: str, decision: str, user=Depends(get_user)):
+    """approve: if the person already has an account (same phone) they become Crew right away. Otherwise they are marked approved and get Crew access when they sign up."""
+    require_role(user, ["admin"])
+    if decision not in ("approve", "decline"):
+        raise HTTPException(status_code=400, detail="Use approve or decline")
+    a = db.table("crew_applications").select("*").eq("id", app_id).limit(1).execute().data
+    if not a:
+        raise HTTPException(status_code=404, detail="Application not found")
+    status = "approved" if decision == "approve" else "declined"
+    upd = {"status": status}
+    if decision == "approve":
+        p = db.table("profiles").select("id").eq("phone", a[0]["phone"]).limit(1).execute().data
+        if p:
+            db.table("profiles").update({"role": "crew"}).eq("id", p[0]["id"]).execute()
+            upd["user_id"] = p[0]["id"]
+    db.table("crew_applications").update(upd).eq("id", app_id).execute()
+    return {"status": status, "linked_account": "user_id" in upd}
+
+
+@app.get("/admin/passes")
+def admin_passes(user=Depends(get_user)):
+    require_role(user, ["admin"])
+    return db.table("season_passes").select("*").order("created_at", desc=True).execute().data
+
+
+@app.post("/admin/passes", status_code=201)
+def create_pass(body: PassCreate, user=Depends(get_user)):
+    """Manual sale for the pilot. Online checkout (Stripe) comes later."""
+    require_role(user, ["admin"])
+    cfg = get_config()["pass"]
+    if body.type not in ("season", "vip"):
+        raise HTTPException(status_code=400, detail="Unknown pass type")
+    count = db.table("season_passes").select("id", count="exact").eq("season", SEASON).execute().count or 0
+    if count >= cfg["pilotSlots"]:
+        raise HTTPException(status_code=409, detail="Pilot is full")
+    r = db.table("season_passes").insert({"customer_id": body.customer_id, "type": body.type, "season": SEASON,
+                                          "price": cfg[body.type]["price"], "storms_cap": cfg[body.type]["storms"]}).execute()
+    return r.data[0]
+
+
+@app.get("/admin/overview")
+def admin_overview(user=Depends(get_user)):
+    require_role(user, ["admin"])
+    jobs = db.table("service_requests").select("id,status,price,created_at,completed_at").execute().data or []
+    today = datetime.now(pr.CHI).date().isoformat()
+    open_jobs = [j for j in jobs if j["status"] not in ("completed", "cancelled")]
+    return {
+        "open_jobs": len(open_jobs),
+        "needs_crew": sum(1 for j in open_jobs if j["status"] in ("pending", "confirmed")),
+        "revenue_today": sum(float(j["price"] or 0) for j in jobs if j["status"] == "completed" and (j["completed_at"] or "")[:10] == today),
+        "storm": pr.storm_ctx(get_config()),
+    }
+
+
+# --------------------------------------------------
+# SCHEDULED JOB (Render Cron calls this every 30 minutes)
+# --------------------------------------------------
+
+
+@app.post("/internal/storm/refresh")
+def storm_refresh(x_cron_secret: str = Header(default="")):
+    if not CRON_SECRET or not hmac.compare_digest(x_cron_secret, CRON_SECRET):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    cfg = get_config(force=True)
+    hours = pr.fetch_hours(force=True)
+    ctx = pr.storm_ctx(cfg, hours=hours)
+    out = {"storm": ctx, "sent": []}
+    if not ctx["active"] or not ctx["key"]:
+        return out
+    db.table("storm_events").upsert({"storm_key": ctx["key"], "starts_at": ctx.get("starts"), "ends_at": ctx.get("ends"),
+                                     "inches": ctx["inches"], "tier": ctx["tier"]}, on_conflict="storm_key").execute()
+
+    def once(kind, audience, payload):
+        seen = db.table("notifications_log").select("id").eq("kind", kind).eq("storm_key", ctx["key"]).limit(1).execute().data
+        if not seen:
+            db.table("notifications_log").insert({"kind": kind, "storm_key": ctx["key"], "audience": audience, "payload": payload}).execute()
+            out["sent"].append(kind)
+
+    if ctx["phase"] == "before" and ctx["inches"] >= cfg["snow"]["alertIn"] and ctx["hours_to"] <= 36:
+        once("heads_up", "customers", {"text": "Snow is coming. We are ready.", "inches": ctx["inches"]})
+    visits = db.table("job_visits").select("id", count="exact").eq("status", "pending").execute().count or 0
+    online = db.table("crew_status").select("user_id", count="exact").eq("online", True).execute().count or 0
+    hrs = visits / (max(online, 1) * 2)
+    if hrs > cfg["snowWindowHours"]:
+        once("delay_warning", "snow_customers", {"hours": round(hrs, 1), "visits": visits, "crew": online})
+    # Sending the SMS or push for each log row is the next step (Twilio / web push). The log is the single source of truth.
+    return out
