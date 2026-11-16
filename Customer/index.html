@@ -462,6 +462,37 @@ async function api(path,opt){
  let j=null;try{j=await r.json()}catch(e){}
  if(!r.ok){const m=j&&j.detail;throw Object.assign(new Error(typeof m==='string'?m:'Something went wrong. Try again.'),{code:r.status})}
  return j}
+
+/* ---------- Web push: alerts on this device, even with the app closed ---------- */
+const b64u=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+let PUSH='off'; // on | off (can be turned on) | blocked | ios-install | unsupported
+async function pushSync(ask){
+ if(!LIVE||!SES)return PUSH;
+ if(!pushOK())return PUSH=(isIOS&&!isStandalone())?'ios-install':'unsupported';
+ if(Notification.permission==='denied')return PUSH='blocked';
+ let perm=Notification.permission;
+ if(perm!=='granted'){if(!ask)return PUSH='off';perm=await Notification.requestPermission();if(perm!=='granted')return PUSH=perm==='denied'?'blocked':'off'}
+ try{
+  const reg=await navigator.serviceWorker.ready,k=await api('/push/key');
+  if(!k.enabled||!k.key)return PUSH='off';
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(k.key)});
+  const j=sub.toJSON();
+  await api('/push/subscribe',{method:'POST',body:{endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth}});
+  return PUSH='on'
+ }catch(e){return PUSH='off'}
+}
+let AUC=null;
+function chime(){try{AUC=AUC||new (window.AudioContext||window.webkitAudioContext)();if(AUC.state==='suspended')AUC.resume();const t=AUC.currentTime;
+ [[880,0],[1175,.16],[1568,.32]].forEach(([f,d])=>{const o=AUC.createOscillator(),g=AUC.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t+d);g.gain.linearRampToValueAtTime(.12,t+d+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d+.45);o.connect(g);g.connect(AUC.destination);o.start(t+d);o.stop(t+d+.5)})}catch(e){}}
+const buzz=p=>{try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}};
+document.addEventListener('click',()=>{try{AUC=AUC||new (window.AudioContext||window.webkitAudioContext)();if(AUC.state==='suspended')AUC.resume()}catch(e){}},true);
+let flashT=null;const TTL0=document.title;
+function flashTitle(t){if(!document.hidden||flashT)return;let on=false;flashT=setInterval(()=>{on=!on;document.title=on?t:TTL0},1100)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&flashT){clearInterval(flashT);flashT=null;document.title=TTL0}});
+try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'&&LIVE&&SES)refreshJobs(false)})}catch(e){}
 function applyTheme(){const r=document.documentElement,t=A.theme;
  if(t==='system'){if(r.dataset.tazkSet){r.removeAttribute('data-theme');delete r.dataset.tazkSet}}
  else{r.setAttribute('data-theme',t);r.dataset.tazkSet='1'}}
@@ -589,10 +620,12 @@ function note(key,type,title,body){
  if(key)N.keys[key]=1;
  N.items.unshift({id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type,title,body,at:Date.now(),read:false});
  N.items=N.items.slice(0,40);saveN();
- try{if(A.push&&('Notification' in window)&&Notification.permission==='granted')new Notification(title,{body})}catch(e){}
+ if(LIVE){chime();buzz([160,70,160])}
+ if(!LIVE){try{if(A.push&&('Notification' in window)&&Notification.permission==='granted')new Notification(title,{body})}catch(e){}}
  return true;
 }
 function askPush(){
+ if(LIVE){pushSync(true).then(s=>{if(s==='on'){A.push=true;saveA();toast('Alerts are on for this device')}else if(s==='ios-install')toast('On iPhone, add TAZK to your Home Screen first, then open it from there');else if(s==='blocked')toast('Alerts are blocked in your browser settings');else toast('Alerts are not available right now');render()});return}
  try{
   if(!('Notification' in window)){toast('This browser does not support notifications');return}
   Notification.requestPermission().then(p=>{if(p==='granted'){A.push=true;saveA();toast('Notifications allowed')}else toast('Notifications are blocked in this browser');render()});
@@ -1117,12 +1150,17 @@ function jobCard(j){
  </section>`;
 }
 
+function pushCard(){
+ if(PUSH==='off'&&pushOK())return `<section class="card line"><b>Get alerts for this order</b><div class="sm muted">We will tell you when your operator is assigned, on the way and done, even if the app is closed.</div><button class="btn lime sm2" data-a="enpush">Turn on alerts</button></section>`;
+ if(PUSH==='ios-install')return `<section class="card line"><b>Get alerts on iPhone</b><div class="sm muted">Tap Share, then Add to Home Screen, and open TAZK from your Home Screen. Then turn on alerts in Account.</div></section>`;
+ return ''}
 function viewTrack(){
  const js=S.jobs.filter(j=>j.order===ui.order);
  if(!js.length){ui.screen='home';return viewHome()}
  const total=js.reduce((a,j)=>a+j.price,0);
  return `<div class="row"><button class="x" data-a="${ui.tab==='activity'?'tabact':'home'}" aria-label="Back">${ic('back',20)}</button><h2>Order tracking</h2></div>
  <div class="sm muted">${js.length} job${js.length>1?'s':''} · ${money(total)} total · one team coordinating everything</div>
+ ${LIVE?pushCard():''}
  ${js.map(jobCard).join('')}
  <section class="card line"><div class="row">${ic('shield',24)}<div class="sm"><b>TAZK Guarantee.</b> Not resolved? We make it right.</div></div></section>`;
 }
@@ -1253,6 +1291,7 @@ async function bootLive(){
   A.signedIn=true;saveA();
   const r=await Promise.all([api('/services'),api('/config')]);applyConfig(r[1],r[0]);
   await refreshJobs(true);
+  pushSync(false).then(()=>render());
  }catch(e){
   if(e.code===401||e.code===403){forceOut(e.message);return}
   toast(e.message||'Could not reach TAZK.');
