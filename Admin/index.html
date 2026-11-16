@@ -107,6 +107,8 @@ textarea{width:100%;min-height:150px;background:var(--bg);border:1px solid var(-
 }
 @media (max-width:520px){.g2,.g3,.g4{grid-template-columns:minmax(0,1fr)}.g4.k{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* phones zoom into fields under 16px; keep them at 16px so the screen never jumps */
+input,select,textarea{font-size:16px!important}
 </style>
 </head>
 <body>
@@ -203,7 +205,7 @@ function applyDash(d){
   title:(SVN[j.svc]||j.svc_name)+(j.svc==='snow'?'':(j.size&&SZ[j.size]?' · '+SZ[j.size]:'')),zone:j.zone,address:j.address,price:j.price,status:ST_MAP[j.status]||'dispatching',crew:j.crew_id||null,
   when:j.svc==='snow'?'Next storm':({asap:'ASAP',today:'Today',tomorrow:'Tomorrow',date:'Scheduled'}[j.when_mode]||'Tomorrow'),lvl:j.svc==='snow'?(j.level||'standard'):null,
   pass:j.pass_id?'pass':null,at:Date.parse(j.created_at)||Date.now()}));
- S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone}));
+ S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone,verified:!!x.verified}));
  S.apps=(d.applications||[]).map(a=>({id:a.id,n:a.full_name,phone:a.phone,email:a.email,skills:a.skills||'—',zone:a.zone||'—',st:'new'}));
  S.buyers=(d.passes||[]).map(p=>({id:p.id,n:p.customer,type:p.type,used:p.storms_used||0,zone:'',paid:+p.price||0}));
  S.customers=d.customers||[];S.rev=d.revenue_7d||S.rev;
@@ -310,9 +312,9 @@ function viewStorm(){
   <div class="row between"><span class="muted">Customer price</span><b class="num" style="font-size:26px">${money(snowPrice(+pv.scope,pv.inches,pv.lvl))}</b></div></section>`;
 }
 function viewCrew(){
- return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash</div></div></div>
- <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th><th></th></tr></thead><tbody>
- ${S.crew.map(c=>`<tr><td><b>${esc(c.n)}</b>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td><td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
+ return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash. Mark someone verified only after their identity and background check are done: customers see a check next to their name.</div></div></div>
+ <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th>${LIVE?'<th>Verified</th>':''}<th></th></tr></thead><tbody>
+ ${S.crew.map(c=>`<tr><td><b>${esc(c.n)}</b>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td><button class="btn sm ${c.verified?'':'ghost'}" data-a="verify" data-i="${c.id}" aria-pressed="${!!c.verified}">${c.verified?'Verified':'Mark verified'}</button></td>`:''}<td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
  <section class="card line"><div class="row between"><h3>Crew applications</h3><span class="muted sm">Partner Pros are closed for now</span></div>
  ${S.apps.filter(a=>a.st==='new').map(a=>`<div class="li"><div><b>${esc(a.n)}</b><div class="sm muted">${esc(a.phone)}${a.email?' · '+esc(a.email):''} · ${esc(a.zone)} · ${esc(a.skills)}</div></div><div class="row"><button class="btn sm" data-a="appok" data-i="${a.id}">Approve</button><button class="btn sm ghost" data-a="appno" data-i="${a.id}">Decline</button></div></div>`).join('')||'<div class="muted">No new applications.</div>'}</section>`;
 }
@@ -377,6 +379,7 @@ let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{u
 const A={
  tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0)},
  filter:a=>{ui.filter=a.v;render()},
+ verify:a=>{const c=S.crew.find(x=>x.id===a.i);if(!c)return;const to=!c.verified;act(()=>api('/admin/crew/'+c.id+'/verify',{method:'POST',body:{verified:to}}),to?c.n+' is now shown to customers with the verified check':'Verification removed for '+c.n)},
  retry:()=>{ui.loadErr='';render();loadDash()},
  addpass:()=>{if(!ui.np.cid)return;act(()=>api('/admin/passes',{method:'POST',body:{customer_id:ui.np.cid,type:ui.np.type}}),'Pass sold');ui.np.cid=''},
  adv:a=>{const j=S.jobs.find(x=>x.id===a.i);if(!j||!nextStatus[j.status])return;if(j.status==='dispatching'&&!j.crew)return;
