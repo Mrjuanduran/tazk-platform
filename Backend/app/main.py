@@ -1,5 +1,7 @@
 import hmac
+import json
 import os
+import threading
 import traceback
 import time
 from datetime import datetime, timedelta
@@ -14,6 +16,11 @@ from pydantic import BaseModel, Field
 from supabase import create_client
 
 from . import pricing as pr
+
+try:
+    from pywebpush import webpush
+except Exception:   # push is optional: without the library the API still works
+    webpush = None
 
 # --------------------------------------------------
 # SUPABASE CONFIGURATION
@@ -177,6 +184,70 @@ def get_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(beare
     return profile.data[0]
 
 
+VAPID_PUBLIC = os.getenv("VAPID_PUBLIC_KEY", "").strip()
+VAPID_PRIVATE = os.getenv("VAPID_PRIVATE_KEY", "").strip()
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "https://tazk-api.onrender.com").strip()
+
+
+def _push_send(rows, payload):
+    for r in rows:
+        try:
+            webpush(subscription_info={"endpoint": r["endpoint"], "keys": {"p256dh": r["p256dh"], "auth": r["auth"]}},
+                    data=json.dumps(payload), vapid_private_key=VAPID_PRIVATE, vapid_claims={"sub": VAPID_SUBJECT}, ttl=3600)
+        except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            if code in (404, 410):   # the device unsubscribed or uninstalled the app
+                try:
+                    db.table("push_subscriptions").delete().eq("endpoint", r["endpoint"]).execute()
+                except Exception:
+                    pass
+            else:
+                print(f"TAZK_PUSH_ERROR: {type(e).__name__}: {e}", flush=True)
+
+
+def push(title, body, user_ids=None, role=None, url="/", tag=None):
+    """Send a web push in the background. Never raises: an alert must not break the action that caused it."""
+    if not (webpush and VAPID_PUBLIC and VAPID_PRIVATE):
+        return
+    try:
+        q = db.table("push_subscriptions").select("*")
+        if user_ids is not None:
+            if not user_ids:
+                return
+            q = q.in_("user_id", list(user_ids))
+        elif role:
+            q = q.eq("role", role)
+        rows = q.execute().data or []
+        if rows:
+            threading.Thread(target=_push_send, args=(rows, {"title": title, "body": body, "url": url, "tag": tag}), daemon=True).start()
+    except Exception as e:
+        print(f"TAZK_PUSH_LOOKUP_ERROR: {type(e).__name__}: {e}", flush=True)
+
+
+def push_customer(request_id, title, body):
+    try:
+        r = db.table("service_requests").select("customer_id").eq("id", request_id).limit(1).execute().data
+        if r:
+            push(title, body, user_ids=[r[0]["customer_id"]], tag="job-" + str(request_id))
+    except Exception as e:
+        print(f"TAZK_PUSH_CUSTOMER_ERROR: {type(e).__name__}: {e}", flush=True)
+
+
+def push_crew_new_job(label, zone, price):
+    """New job: alert the Crew on shift. If nobody is on shift, alert every Crew member and the admins so it is not missed."""
+    try:
+        on = [x["user_id"] for x in (db.table("crew_status").select("user_id").eq("online", True).execute().data or [])]
+        text = f"{label}" + (f" in {zone}" if zone else "") + f" · ${price:g}"
+        if on:
+            push("New job", text, user_ids=on, tag="newjob")
+        else:
+            push("New job, nobody is on shift", text, role="crew", tag="newjob")
+            push("New job, nobody is on shift", text, role="admin", tag="newjob-admin")
+        push("New job", text, role="admin", tag="newjob-admin") if on else None
+    except Exception as e:
+        print(f"TAZK_PUSH_NEWJOB_ERROR: {type(e).__name__}: {e}", flush=True)
+
+
 def require_role(user, roles):
     if user["role"] not in roles:
         raise HTTPException(status_code=403, detail="Insufficient permissions")
@@ -242,6 +313,46 @@ def health():
 @app.get("/me")
 def me(user=Depends(get_user)):
     return user
+
+
+class PushSub(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+    p256dh: str = Field(min_length=10, max_length=300)
+    auth: str = Field(min_length=4, max_length=100)
+
+
+class PushOff(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+
+
+@app.get("/push/key")
+def push_key():
+    return {"key": VAPID_PUBLIC, "enabled": bool(webpush and VAPID_PUBLIC and VAPID_PRIVATE)}
+
+
+@app.post("/push/subscribe")
+def push_subscribe(body: PushSub, user=Depends(get_user)):
+    db.table("push_subscriptions").upsert({"endpoint": body.endpoint, "user_id": user["id"], "role": user["role"],
+                                           "p256dh": body.p256dh, "auth": body.auth}, on_conflict="endpoint").execute()
+    return {"status": "ok"}
+
+
+@app.post("/push/unsubscribe")
+def push_unsubscribe(body: PushOff, user=Depends(get_user)):
+    db.table("push_subscriptions").delete().eq("endpoint", body.endpoint).eq("user_id", user["id"]).execute()
+    return {"status": "ok"}
+
+
+@app.post("/push/test")
+def push_test(user=Depends(get_user)):
+    """Sends a test alert to the signed in user's own devices."""
+    if not (webpush and VAPID_PUBLIC and VAPID_PRIVATE):
+        raise HTTPException(status_code=503, detail="Push is not set up on the server yet")
+    n = db.table("push_subscriptions").select("endpoint", count="exact").eq("user_id", user["id"]).execute().count or 0
+    if not n:
+        raise HTTPException(status_code=404, detail="No device is subscribed for this account")
+    push("TAZK test", "If you see this, alerts work on this device.", user_ids=[user["id"]], tag="test")
+    return {"status": "sent", "devices": n}
 
 
 @app.get("/config")
@@ -410,6 +521,7 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
             if counts:
                 db.table("pass_storm_uses").insert({"pass_id": pass_row["id"], "storm_key": ctx["key"], "request_id": req["id"]}).execute()
                 db.table("season_passes").update({"storms_used": pass_row["storms_used"] + 1}).eq("id", pass_row["id"]).execute()
+        push_crew_new_job(svc.get("name") or slug, body.zone or body.city, q["total"])
         return req
     except HTTPException:
         raise
@@ -504,6 +616,7 @@ def claim_request(request_id: str, user=Depends(get_user)):
         data = db.rpc("claim_service_request", {"p_request_id": request_id, "p_crew_user_id": user["id"]}).execute().data
         if isinstance(data, dict) and not data.get("claimed"):
             raise HTTPException(status_code=409, detail="This job is no longer available")
+        push_customer(request_id, "Your operator is assigned", short_name(user.get("full_name")) + " will take care of your service.")
         return data
     except HTTPException:
         raise
@@ -514,7 +627,7 @@ def claim_request(request_id: str, user=Depends(get_user)):
 @app.post("/requests/{request_id}/assign")
 def assign_request(request_id: str, body: AssignmentCreate, user=Depends(get_user)):
     require_role(user, ["admin"])
-    crew = db.table("profiles").select("id,role").eq("id", body.crew_user_id).limit(1).execute().data
+    crew = db.table("profiles").select("id,role,full_name").eq("id", body.crew_user_id).limit(1).execute().data
     if not crew or crew[0]["role"] != "crew":
         raise HTTPException(status_code=400, detail="User is not an active Crew member")
     try:
@@ -523,6 +636,8 @@ def assign_request(request_id: str, body: AssignmentCreate, user=Depends(get_use
         fail("ASSIGN_ERROR", e, "Request already assigned or assignment failed", 409)
     if isinstance(data, dict) and not data.get("assigned"):
         raise HTTPException(status_code=409, detail="Request cannot be assigned")
+    push_customer(request_id, "Your operator is assigned", short_name(crew[0].get("full_name")) + " will take care of your service.")
+    push("New job assigned to you", "Open TAZK Crew to see the details.", user_ids=[body.crew_user_id], tag="assigned-" + request_id)
     return {"status": "assigned", "request_id": request_id}
 
 
@@ -552,6 +667,10 @@ def update_request_status(request_id: str, body: StatusUpdate, user=Depends(get_
     result = db.table("service_requests").update({"status": body.status}).eq("id", request_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Request not found")
+    msg = {"en_route": ("Your operator is on the way", "Get ready, they are heading to you."), "in_progress": ("Work started", "Your service is in progress."),
+           "completed": ("Job done", "Your service is complete. Rate your experience in Activity."), "cancelled": ("Job cancelled", "This job was cancelled.")}.get(body.status)
+    if msg and user["role"] != "customer":
+        push_customer(request_id, msg[0], msg[1])
     return result.data[0]
 
 
@@ -573,6 +692,10 @@ def complete_visit(request_id: str, visit_no: int, body: VisitDone, user=Depends
         msg = {"not_found": "Request not found", "no_visit": "Visit not found", "closed": "This job was cancelled",
                "order": "Finish the earlier visit first"}.get(reason, "Could not complete the visit")
         raise HTTPException(status_code=404 if reason in ("not_found", "no_visit") else 409, detail=msg)
+    if res["completed"]:
+        push_customer(request_id, "Job done", "Your service is complete. Rate your experience in Activity.")
+    else:
+        push_customer(request_id, "Visit done", "Your operator finished a visit. The next one is coming.")
     return {"request_id": request_id, "visit_no": visit_no, "visits_done": res["visits_done"], "completed": res["completed"]}
 
 
@@ -583,6 +706,8 @@ def crew_shift(body: ShiftBody, user=Depends(get_user)):
     if body.zone:
         row["zone"] = body.zone
     db.table("crew_status").upsert(row, on_conflict="user_id").execute()
+    if body.online:
+        push("Crew online", (user.get("full_name") or "A crew member") + " is on shift.", role="admin", tag="crew-online")
     return {"online": body.online}
 
 
@@ -816,13 +941,20 @@ def storm_refresh(x_cron_secret: str = Header(default="")):
         if not seen:
             db.table("notifications_log").insert({"kind": kind, "storm_key": ctx["key"], "audience": audience, "payload": payload}).execute()
             out["sent"].append(kind)
+            return True
+        return False
 
     if ctx["phase"] == "before" and ctx["inches"] >= cfg["snow"]["alertIn"] and ctx["hours_to"] <= 36:
-        once("heads_up", "customers", {"text": "Snow is coming. We are ready.", "inches": ctx["inches"]})
+        if once("heads_up", "customers", {"text": "Snow is coming. We are ready.", "inches": ctx["inches"]}):
+            for r in ("customer", "crew", "admin"):
+                push("Snow is coming", f"About {ctx['inches']} in expected. We are ready.", role=r, tag="storm-heads-up")
     visits = db.table("job_visits").select("id", count="exact").eq("status", "pending").execute().count or 0
     online = db.table("crew_status").select("user_id", count="exact").eq("online", True).execute().count or 0
     hrs = visits / (max(online, 1) * 2)
     if hrs > cfg["snowWindowHours"]:
-        once("delay_warning", "snow_customers", {"hours": round(hrs, 1), "visits": visits, "crew": online})
+        if once("delay_warning", "snow_customers", {"hours": round(hrs, 1), "visits": visits, "crew": online}):
+            rows = db.table("service_requests").select("customer_id").not_.is_("level", "null").not_.in_("status", ["completed", "cancelled"]).execute().data or []
+            push("Snow delay", "A big storm may delay your snow service. We will keep you posted.", user_ids=list({x["customer_id"] for x in rows}), tag="storm-delay")
+            push("Snow delay risk", f"About {round(hrs, 1)} h of work after the snow. Over the promise window.", role="admin", tag="storm-delay-admin")
     # Sending the SMS or push for each log row is the next step (Twilio / web push). The log is the single source of truth.
     return out
