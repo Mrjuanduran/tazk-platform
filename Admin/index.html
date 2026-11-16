@@ -221,6 +221,7 @@ function detect(d){
  // compare what we had with what just came in, so the first load never fires alerts
  if(!LOADED)return;
  const oldJobs=new Set(S.jobs.map(j=>j.id)),oldCrew=Object.fromEntries(S.crew.map(c=>[c.id,c.online])),os=S.stormInfo||{};
+ const oldWl=new Set((S.waitlist||[]).map(w=>w.id));(d.waitlist||[]).filter(w=>!oldWl.has(w.id)&&w.status==='waiting').forEach(w=>pushNote('job','Waitlist: '+w.customer+' wants '+w.what));
  const fresh=(d.jobs||[]).filter(j=>!oldJobs.has(j.id)&&(j.status==='pending'||j.status==='confirmed'));
  if(fresh.length>3)pushNote('job',fresh.length+' new jobs need a crew');
  else fresh.forEach(j=>pushNote('job','New '+(SVN[j.svc]||j.svc_name||'job')+(j.zone?' in '+j.zone:'')+' · '+money(j.price)));
@@ -242,6 +243,7 @@ function applyDash(d){
  S.cfg.payOnSite=c.payOnSite;S.cfg.snowWindowHours=c.snowWindowHours;S.cfg.rush={asap:c.rush.asap,today:c.rush.today};
  S.cfg.snow={on:c.snow.on,tiers:c.snow.tiers.map(t=>({n:t.label,max:t.max,m:t.mult})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{n:l.label,m:l.mult}])),afterHours:c.snow.afterHours,cap:c.snow.cap,alertIn:c.snow.alertIn};
  S.cfg.pass={season:{price:c.pass.season.price,storms:c.pass.season.storms,visits:1},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms,visits:3},pilotSlots:c.pass.pilotSlots,costPerVisit:c.pass.costPerVisit};
+ S.cfg.pass.soldOut=!!c.pass.soldOut;S.cfg.capacity=Object.assign({enabled:false,snow:25,other:8},c.capacity||{});S.capState=d.capacity||null;S.waitlist=d.waitlist||[];
  S.serverCfg=c;
  const cn={};(d.crew||[]).forEach(x=>{cn[x.id]=x.name});
  S.jobs=(d.jobs||[]).filter(j=>j.status!=='cancelled'&&j.svc).map(j=>({id:j.id,customer:j.customer,svc:j.svc,
@@ -266,7 +268,8 @@ async function act(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await loadDash
 function pushCfg(){clearTimeout(CFGT);CFGT=setTimeout(()=>{if(!LIVE)return;const sc=S.serverCfg||{snow:{tiers:[]}},c=S.cfg;
  const body={payOnSite:c.payOnSite,snowWindowHours:c.snowWindowHours,rush:{asap:c.rush.asap,today:c.rush.today},
   snow:{cap:c.snow.cap,tiers:c.snow.tiers.map((t,i)=>Object.assign({},(sc.snow.tiers||[])[i]||{},{label:t.n,max:t.max,mult:t.m})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{mult:l.m}]))},
-  pass:{season:{price:c.pass.season.price,storms:c.pass.season.storms},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms},costPerVisit:c.pass.costPerVisit}};
+  pass:{season:{price:c.pass.season.price,storms:c.pass.season.storms},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms},costPerVisit:c.pass.costPerVisit,soldOut:!!c.pass.soldOut},
+  capacity:{enabled:!!c.capacity.enabled,snow:Math.max(1,Math.round(c.capacity.snow)),other:Math.max(1,Math.round(c.capacity.other))}};
  act(()=>api('/admin/config',{method:'PUT',body:{config:body}}),'Saved. Every app uses it now.')},700)}
 const ui={tab:'home',filter:'open',au:{ph:'',email:'',pw:'',err:'',busy:false},toast:'',showCfg:false,loadErr:'',np:{cid:'',type:'season'},pv:{scope:80,inches:3.2,lvl:'standard'}};
 const log=m=>{S.log.unshift({t:Date.now(),m});S.log=S.log.slice(0,30);save()};
@@ -328,8 +331,13 @@ function viewDispatch(){
  const list=S.jobs.filter(F[ui.filter]);
  return `<div class="top"><div><h1>Dispatch</h1><div class="muted">Every job until the problem is solved</div></div></div>
  <div class="chips" role="group" aria-label="Filter jobs">${L.map(l=>`<button class="chip ${ui.filter===l[0]?'on':''}" data-a="filter" data-v="${l[0]}" aria-pressed="${ui.filter===l[0]}">${l[1]}</button>`).join('')}</div>
- <div class="grid g2">${list.map(jobRow).join('')||'<div class="muted">Nothing here.</div>'}</div>`;
+ <div class="grid g2">${list.map(jobRow).join('')||'<div class="muted">Nothing here.</div>'}</div>
+ ${LIVE?waitCard():''}`;
 }
+function waitCard(){
+ const W=S.waitlist||[];
+ return `<section class="card line"><div class="row between"><h3>Waitlist</h3><span class="muted sm">${W.length} waiting. No guarantee is promised to them.</span></div>
+ ${W.map(w=>`<div class="li"><div><b>${esc(w.customer)}</b><div class="sm muted">${esc(w.what)}${w.zone?' · '+esc(w.zone):''}${w.phone?' · '+esc(w.phone):''} · ${ago(Date.parse(w.created_at))}${w.status==='notified'?' · notified':''}</div></div><div class="row"><button class="btn sm" data-a="wlopen" data-i="${w.id}">${w.status==='notified'?'Notify again':'Spot opened'}</button><button class="btn ghost sm" data-a="wlrm" data-i="${w.id}">Remove</button></div></div>`).join('')||'<div class="muted">Nobody is waiting.</div>'}</section>`}
 const fld=(label,html)=>`<div class="field"><span class="lab">${label}</span>${html}</div>`;
 function viewStorm(){
  const c=S.cfg.snow,st=stormInfo(),pv=ui.pv,t=tierFor(pv.inches);
@@ -368,6 +376,7 @@ function viewPass(){
  <div class="grid g3 k"><div class="card kpi"><span class="lab">Pilot slots</span><span class="big num">${B.length}/${P.pilotSlots}</span><span class="sm muted">${P.pilotSlots-B.length} left</span></div>
   <div class="card kpi"><span class="lab">Pass revenue</span><span class="big num">${money(rev)}</span><span class="sm muted">Working capital for the season</span></div>
   <div class="card kpi"><span class="lab">Storms used</span><span class="big num">${B.reduce((a,b)=>a+b.used,0)}</span><span class="sm muted">Across all passes</span></div></div>
+ ${LIVE?`<section class="card ring"><div class="row between"><div><h3>Show passes as sold out</h3><div class="sm muted">Customers see "Sold out, join the waitlist" until the numbers work.</div></div><button class="sw" data-a="passout" aria-pressed="${!!P.soldOut}" aria-label="Passes sold out on or off"></button></div></section>`:''}
  <div class="grid g2">${['season','vip'].map(t=>`<section class="card line"><h3>${t==='vip'?'VIP All-Access Pass':'Snow Season Pass'}</h3>
   <div class="grid g2">${fld('Price',`<input type="number" min="0" value="${P[t].price}" data-c="pp" data-k="${t}" aria-label="${t} price">`)}${fld('Storm cap',`<input type="number" min="1" value="${P[t].storms}" data-c="ps" data-k="${t}" aria-label="${t} storm cap">`)}</div>
   <div class="sm muted">${P[t].visits} visit${P[t].visits>1?'s':''} per storm. After the cap: preferred rate or standard price.</div>
@@ -377,11 +386,18 @@ function viewPass(){
  <section class="card line"><h3>Pass holders</h3>${B.map(b=>{const cap=P[b.type].storms;return `<div class="li"><div><b>${esc(b.n)}</b><div class="sm muted">${b.zone?esc(b.zone)+' · ':''}${b.type==='vip'?'VIP All-Access':'Season Pass'} · paid ${money(b.paid)}</div></div><div style="text-align:right"><b class="num">${b.used} of ${cap}</b><div class="sm muted">storms used</div></div></div>`}).join('')}
   ${LIVE?`<div class="row wrap"><div class="field" style="flex:1;min-width:160px"><label class="sr lab" for="npc">Customer</label><select id="npc" data-c="npc"><option value="">Choose a customer</option>${S.customers.map(c=>`<option value="${c.id}" ${ui.np.cid===c.id?'selected':''}>${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('')}</select></div><select data-c="npt" aria-label="Pass type"><option value="season" ${ui.np.type==='season'?'selected':''}>Season Pass</option><option value="vip" ${ui.np.type==='vip'?'selected':''}>VIP All-Access</option></select><button class="btn sm" data-a="addpass" ${B.length>=P.pilotSlots||!ui.np.cid?'disabled':''}>Sell pass</button></div><div class="sm muted">Manual sale for the pilot. Online checkout comes with card payments.</div>`:`<div class="row"><button class="btn sm" data-a="addbuyer" ${B.length>=P.pilotSlots?'disabled':''}>Add demo buyer</button></div>`}</section>`;
 }
+function capCard(){
+ const c=S.cfg.capacity,st=S.capState||{snow:{open:0},other:{open:0}};
+ const pill=k=>{const o=st[k]?st[k].open:0,lim=c[k];return `<span class="pill ${c.enabled&&o>=lim?'bad':''}">${o} open of ${lim}${c.enabled&&o>=lim?' · FULL':''}</span>`};
+ return `<section class="card ring"><div class="row between"><div><h3>Capacity limit</h3><div class="sm muted">While it is only us. When full, new requests go to a waitlist and nothing is promised.</div></div><button class="sw" data-a="capon" aria-pressed="${c.enabled}" aria-label="Capacity limit on or off"></button></div>
+  <div class="grid g2">${fld('Snow jobs open at once',`<input type="number" min="1" step="1" value="${c.snow}" data-c="capsnow" aria-label="Snow limit">`)}${fld('Other jobs open at once',`<input type="number" min="1" step="1" value="${c.other}" data-c="capother" aria-label="Other limit">`)}</div>
+  <div class="row wrap"><span class="muted sm">Right now</span>Snow ${pill('snow')} Other ${pill('other')}</div></section>`}
 function viewServices(){
  const C=S.cfg;
  return `<div class="top"><div><h1>Services</h1><div class="muted">Turn services on or off and set base prices</div></div></div>
  <section class="card line">${Object.entries(C.services).map(([k,s])=>`<div class="li"><div class="row" style="flex:1"><button class="sw" data-a="svc" data-k="${k}" aria-pressed="${s.on}" aria-label="${esc(s.n)} on or off"></button><div><b>${esc(s.n)}</b><div class="sm muted">${s.on?'Live for customers':'Shows as Coming soon'}</div></div></div>
   <div class="row"><span class="muted sm">Base</span><input type="number" min="0" style="width:90px" value="${s.base}" data-c="base" data-k="${k}" aria-label="${esc(s.n)} base price"></div></div>`).join('')}</section>
+ ${LIVE?capCard():''}
  <section class="card line"><h3>Payments and timing</h3>
   <div class="li"><div><b>Pay on site</b><div class="sm muted">Customers can pay in cash or card when the crew arrives</div></div><button class="sw" data-a="pos" aria-pressed="${C.payOnSite}" aria-label="Pay on site"></button></div>
   <div class="li"><div><b>ASAP surcharge</b><div class="sm muted">Added to non snow services</div></div><div class="row"><input type="number" step="1" min="0" style="width:80px" value="${Math.round(C.rush.asap*100)}" data-c="rasap" aria-label="ASAP percent"><span class="muted">%</span></div></div>
@@ -426,6 +442,10 @@ const A={
  bell:()=>{ui.bellOpen=!ui.bellOpen;if(ui.bellOpen){UNREAD=0;ui.banner=null;stopFlash()}ac();render()},
  snd:()=>{SND=!SND;try{localStorage.setItem('tazk-admin-snd',SND?'1':'0')}catch(e){}if(SND)chime();render()},
  dn:()=>{try{Notification.requestPermission().then(()=>render())}catch(e){}},
+ capon:()=>{S.cfg.capacity.enabled=!S.cfg.capacity.enabled;render();pushCfg()},
+ passout:()=>{S.cfg.pass.soldOut=!S.cfg.pass.soldOut;render();pushCfg()},
+ wlopen:a=>{act(()=>api('/admin/waitlist/'+a.i,{method:'PATCH',body:{status:'notified'}}),'Customer notified')},
+ wlrm:a=>{act(()=>api('/admin/waitlist/'+a.i,{method:'PATCH',body:{status:'removed'}}),'Removed from the waitlist')},
  retry:()=>{ui.loadErr='';render();loadDash()},
  addpass:()=>{if(!ui.np.cid)return;act(()=>api('/admin/passes',{method:'POST',body:{customer_id:ui.np.cid,type:ui.np.type}}),'Pass sold');ui.np.cid=''},
  adv:a=>{const j=S.jobs.find(x=>x.id===a.i);if(!j||!nextStatus[j.status])return;if(j.status==='dispatching'&&!j.crew)return;
@@ -460,6 +480,7 @@ const C={
  cap:t=>{S.cfg.snow.cap=num(t.value,1);save();render();pushCfg()},win:t=>{S.cfg.snowWindowHours=num(t.value,1);save();render();pushCfg()},
  pvscope:t=>{ui.pv.scope=+t.value;render()},pvin:t=>{ui.pv.inches=num(t.value,.1);render()},pvlvl:t=>{ui.pv.lvl=t.value;render()},
  pp:t=>{S.cfg.pass[t.dataset.k].price=num(t.value,0);save();render();pushCfg()},ps:t=>{S.cfg.pass[t.dataset.k].storms=num(t.value,1);save();render();pushCfg()},cpv:t=>{S.cfg.pass.costPerVisit=num(t.value,0);save();render();pushCfg()},
+ capsnow:t=>{S.cfg.capacity.snow=Math.max(1,Math.round(num(t.value,1)));render();pushCfg()},capother:t=>{S.cfg.capacity.other=Math.max(1,Math.round(num(t.value,1)));render();pushCfg()},
  npc:t=>{ui.np.cid=t.value;render()},npt:t=>{ui.np.type=t.value;render()},
  base:t=>{const v=num(t.value,0);S.cfg.services[t.dataset.k].base=v;save();if(LIVE){const id=S.svcIds[t.dataset.k];if(id)act(()=>api('/admin/services/'+id,{method:'PATCH',body:{base_price:v}}),'Base price saved');return}render()},
  rasap:t=>{S.cfg.rush.asap=num(t.value,0)/100;save();render();pushCfg()},rtoday:t=>{S.cfg.rush.today=num(t.value,0)/100;save();render();pushCfg()}
