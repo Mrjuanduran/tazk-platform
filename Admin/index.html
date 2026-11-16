@@ -68,8 +68,18 @@ button,input,select{font:inherit;color:inherit}
 .pill.w{background:var(--warn-bg);color:var(--warn)}.pill.c{background:var(--crit-bg);color:var(--crit)}.pill.g{background:var(--good-bg);color:var(--good)}
 .badge{background:var(--ink);color:var(--bg);border-radius:10px;font-size:11px;font-weight:700;padding:1px 7px}
 .nav button[aria-current=page] .badge{background:var(--on-lime);color:var(--lime)}
-input[type=text],input[type=number],input[type=password],select{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:38px;width:100%;min-width:0}
+input[type=text],input[type=number],input[type=password],input[type=email],select{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-height:38px;width:100%;min-width:0}
 input[type=range]{width:100%;accent-color:var(--ink)}
+input:-webkit-autofill,input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 40px var(--bg) inset!important;-webkit-text-fill-color:var(--ink)!important;caret-color:var(--ink)}
+.vchk{flex:none;vertical-align:-4px}
+.bell{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));z-index:55;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.bell .badge{position:absolute;top:-4px;right:-4px;background:var(--lime);color:var(--on-lime);border:1px solid var(--ink)}
+.npanel{position:fixed;top:calc(62px + env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));z-index:56;width:min(380px,calc(100vw - 32px));max-height:70vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:16px;box-shadow:0 12px 40px rgba(0,0,0,.18);padding:14px;display:flex;flex-direction:column;gap:10px}
+.nitem{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--line)}
+.nitem .ni{flex:none;width:30px;height:30px;border-radius:50%;background:var(--lime);color:var(--on-lime);display:grid;place-items:center}
+.nbar{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:54;background:var(--ink);color:var(--bg);border-radius:14px;padding:10px 14px;display:flex;gap:10px;align-items:center;max-width:calc(100vw - 120px);font-weight:600;animation:ndrop .25s ease-out}
+.nbar .ni{flex:none;width:24px;height:24px;border-radius:50%;background:var(--lime);color:var(--on-lime);display:grid;place-items:center}
+@keyframes ndrop{from{transform:translate(-50%,-20px);opacity:0}to{transform:translate(-50%,0);opacity:1}}
 .field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:6px 12px;font-weight:600;cursor:pointer}
@@ -126,7 +136,7 @@ const IC={
  home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
  snow:'<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>',users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 5a3.5 3.5 0 010 7M18.5 14.8c1.7.7 2.7 2.4 3 5.2"/>',
  ticket:'<path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
- tune:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',out:'<path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/>'};
+ tune:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',out:'<path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/>',bell:'<path d="M6 17V11a6 6 0 0112 0v6l1.5 2h-15zM10 21h4"/>'};
 const ic=(n,s=20)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
 
 /* ---------- Config: the numbers the business tunes. Mirrors the customer app. ---------- */
@@ -192,6 +202,39 @@ const SVN={cleaning:'Move-out cleaning',snow:'Snow removal',battery:'Battery boo
 const SZ={studio:'Studio','1bed':'1 bedroom','2bed':'2 bedrooms','3bed':'3+ bedrooms',item:'1 large item',few:'A few items',garage:'Garage or basement',truck:'Full truckload','1h':'1 hour','2h':'2 hours',half:'Half day'};
 const ST_MAP={pending:'dispatching',confirmed:'dispatching',assigned:'assigned',en_route:'enroute',in_progress:'working',completed:'done'};
 let LOADING=false,LOADED=false,CFGT=null;
+/* ---------- Notifications: bell, soft sound, tab title flash and desktop alert when the tab is hidden ---------- */
+const VCHK='<svg class="vchk" width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="Verified"><title>Verified</title><circle cx="12" cy="12" r="11" fill="#C8F23A" stroke="#0B0B0B" stroke-width="1.6"/><path d="M7 12.5l3.2 3.2L17 8.8" fill="none" stroke="#0B0B0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const NKIND={job:'board',crew:'users',storm:'snow'};
+let NOTES=[],UNREAD=0,SND=true,AC=null,flashT=null,bannerT=null;const TTL0=document.title;
+try{SND=localStorage.getItem('tazk-admin-snd')!=='0'}catch(e){}
+function ac(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}return AC}
+function chime(){if(!SND)return;const a=ac();if(!a)return;try{const t=a.currentTime;[[880,0],[1175,.15]].forEach(([f,d])=>{const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t+d);g.gain.linearRampToValueAtTime(.1,t+d+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d+.4);o.connect(g);g.connect(a.destination);o.start(t+d);o.stop(t+d+.45)})}catch(e){}}
+function setTitle(){document.title=UNREAD?'('+UNREAD+') '+TTL0:TTL0}
+function startFlash(){if(flashT)return;let on=false;flashT=setInterval(()=>{on=!on;document.title=on?'New: '+(NOTES[0]?NOTES[0].text.slice(0,40):'alert'):'('+UNREAD+') '+TTL0},1100)}
+function stopFlash(){if(flashT){clearInterval(flashT);flashT=null}setTitle()}
+function pushNote(kind,text){
+ NOTES.unshift({id:Date.now()+Math.random(),kind,text,t:Date.now()});NOTES=NOTES.slice(0,30);UNREAD++;
+ ui.banner={kind,text};clearTimeout(bannerT);bannerT=setTimeout(()=>{ui.banner=null;render()},6000);
+ chime();setTitle();
+ if(document.hidden){startFlash();try{if('Notification' in window&&Notification.permission==='granted')new Notification('TAZK Admin',{body:text,tag:'tazk-'+kind})}catch(e){}}}
+function detect(d){
+ // compare what we had with what just came in, so the first load never fires alerts
+ if(!LOADED)return;
+ const oldJobs=new Set(S.jobs.map(j=>j.id)),oldCrew=Object.fromEntries(S.crew.map(c=>[c.id,c.online])),os=S.stormInfo||{};
+ const fresh=(d.jobs||[]).filter(j=>!oldJobs.has(j.id)&&(j.status==='pending'||j.status==='confirmed'));
+ if(fresh.length>3)pushNote('job',fresh.length+' new jobs need a crew');
+ else fresh.forEach(j=>pushNote('job','New '+(SVN[j.svc]||j.svc_name||'job')+(j.zone?' in '+j.zone:'')+' · '+money(j.price)));
+ (d.crew||[]).forEach(c=>{if(c.online&&oldCrew[c.id]!==true)pushNote('crew',c.name+' is online')});
+ const st=d.storm||{};
+ if(st.active&&(!os.active||os.key!==st.key))pushNote('storm','Snow in the forecast: '+st.inches+' in'+(st.hours_to>0?', starting in about '+Math.round(st.hours_to)+' h':', snowing now'));
+ else if(st.active&&os.active&&os.phase!==st.phase){if(st.phase==='during')pushNote('storm','Snow has started');else if(st.phase==='after')pushNote('storm','Snow has stopped. The '+S.cfg.snowWindowHours+' hour clearing window is running')}}
+function bellHtml(){
+ const can='Notification' in window&&Notification.permission==='default';
+ return `<button class="bell" data-a="bell" aria-label="Notifications${UNREAD?', '+UNREAD+' new':''}" aria-expanded="${!!ui.bellOpen}">${ic('bell',20)}${UNREAD?`<span class="badge">${UNREAD}</span>`:''}</button>
+ ${ui.bellOpen?`<section class="npanel" role="dialog" aria-label="Notifications"><div class="row between"><h3>Notifications</h3><button class="btn ghost sm" data-a="snd" aria-pressed="${SND}">Sound ${SND?'on':'off'}</button></div>
+  ${can?'<button class="btn sm" data-a="dn">Also alert me when this tab is in the background</button>':''}
+  ${NOTES.length?NOTES.map(n=>`<div class="nitem"><span class="ni">${ic(NKIND[n.kind]||'bell',16)}</span><div style="min-width:0;flex:1"><div>${esc(n.text)}</div><div class="sm muted">${ago(n.t)}</div></div></div>`).join(''):'<div class="muted sm">Nothing yet. New jobs, crew going online and snow alerts show up here.</div>'}</section>`:''}
+ ${ui.banner&&!ui.bellOpen?`<div class="nbar" role="status"><span class="ni">${ic(NKIND[ui.banner.kind]||'bell',14)}</span><span>${esc(ui.banner.text)}</span></div>`:''}`}
 function applyDash(d){
  const c=d.config,sv=d.services||[];S.svcIds={};
  Object.keys(S.cfg.services).forEach(k=>{S.cfg.services[k].on=false});
@@ -213,7 +256,7 @@ function applyDash(d){
  LOADED=true}
 async function loadDash(quiet){
  if(!LIVE||!SES||LOADING)return;LOADING=true;
- try{applyDash(await api('/admin/dashboard'));ui.loadErr='';if(!typing())render()}
+ try{const dd=await api('/admin/dashboard');detect(dd);applyDash(dd);ui.loadErr='';if(!typing())render()}
  catch(e){if(e.code===401||e.code===403){forceOut(e.code===403?'This account is not an admin.':'Please sign in again.')}else{ui.loadErr=e.message;if(!quiet&&!LOADED)render()}}
  finally{LOADING=false}}
 function forceOut(msg){SES=null;saveSes();auth=false;LOADED=false;ui.au={ph:'',email:'',pw:'',err:msg||'',busy:false};render()}
@@ -274,7 +317,7 @@ function jobRow(j){
   <div class="row"><span class="pill ${cls}">${lab}</span><b class="num">${money(j.price)}</b></div></div>
   ${j.pass?`<div class="row wrap"><span class="pill">${LIVE?'Season Pass':(j.pass==='vip'?'VIP All-Access':'Season Pass')}${j.passN?' · storm '+j.passN:''}</span><span class="sm muted">Prepaid with the pass</span></div>`:''}
   <div class="row wrap">
-   <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'?'disabled':''}><option value="" ${LIVE&&j.crew?'disabled':''}>Unassigned</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
+   <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'?'disabled':''}><option value="" ${LIVE&&j.crew?'disabled':''}>Unassigned</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${c.verified?'✓ ':''}${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
    ${j.status!=='done'&&!(LIVE&&(j.status==='dispatching'||j.status==='working'))?`<button class="btn sm" data-a="adv" data-i="${j.id}" ${j.status==='dispatching'&&!j.crew?'disabled':''}>${{dispatching:'Assign',assigned:'Mark on the way',enroute:'Mark working',working:'Mark done'}[j.status]}</button>`:''}
    ${LIVE&&j.address?`<div class="sm muted" style="flex-basis:100%">${esc(j.address)}</div>`:''}
   </div></div>`;
@@ -314,7 +357,7 @@ function viewStorm(){
 function viewCrew(){
  return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash. Mark someone verified only after their identity and background check are done: customers see a check next to their name.</div></div></div>
  <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th>${LIVE?'<th>Verified</th>':''}<th></th></tr></thead><tbody>
- ${S.crew.map(c=>`<tr><td><b>${esc(c.n)}</b>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td><button class="btn sm ${c.verified?'':'ghost'}" data-a="verify" data-i="${c.id}" aria-pressed="${!!c.verified}">${c.verified?'Verified':'Mark verified'}</button></td>`:''}<td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
+ ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
  <section class="card line"><div class="row between"><h3>Crew applications</h3><span class="muted sm">Partner Pros are closed for now</span></div>
  ${S.apps.filter(a=>a.st==='new').map(a=>`<div class="li"><div><b>${esc(a.n)}</b><div class="sm muted">${esc(a.phone)}${a.email?' · '+esc(a.email):''} · ${esc(a.zone)} · ${esc(a.skills)}</div></div><div class="row"><button class="btn sm" data-a="appok" data-i="${a.id}">Approve</button><button class="btn sm ghost" data-a="appno" data-i="${a.id}">Decline</button></div></div>`).join('')||'<div class="muted">No new applications.</div>'}</section>`;
 }
@@ -371,7 +414,7 @@ function render(){
  root.innerHTML=`<div class="shell"><aside class="side"><div class="logo">TAZK<i>!</i><small>Admin</small></div>
   <nav class="nav" aria-label="Main">${tabs.map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]?'aria-current="page"':''}>${ic(t[2])}${t[1]}${t[0]==='dispatch'&&nb?`<span class="badge">${nb}</span>`:''}</button>`).join('')}</nav>
   <div class="side-foot" style="margin-top:auto"><button class="btn ghost sm" data-a="signout">${ic('out',16)} Sign out</button></div></aside>
-  <main class="main">${LIVE&&ui.loadErr?`<div class="alert bad" role="alert">${esc(ui.loadErr)}</div>`:''}${v}</main></div>${ui.toast?`<div class="toast" role="status">${esc(ui.toast)}</div>`:''}`;
+  <main class="main">${LIVE&&ui.loadErr?`<div class="alert bad" role="alert">${esc(ui.loadErr)}</div>`:''}${v}</main></div>${LIVE?bellHtml():''}${ui.toast?`<div class="toast" role="status">${esc(ui.toast)}</div>`:''}`;
 }
 let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{ui.toast='';render()},2600)};
 
@@ -379,7 +422,10 @@ let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{u
 const A={
  tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0)},
  filter:a=>{ui.filter=a.v;render()},
- verify:a=>{const c=S.crew.find(x=>x.id===a.i);if(!c)return;const to=!c.verified;act(()=>api('/admin/crew/'+c.id+'/verify',{method:'POST',body:{verified:to}}),to?c.n+' is now shown to customers with the verified check':'Verification removed for '+c.n)},
+ verify:a=>{const c=S.crew.find(x=>x.id===a.i);if(!c)return;const to=!c.verified;c.verified=to;render();act(()=>api('/admin/crew/'+c.id+'/verify',{method:'POST',body:{verified:to}}),to?c.n+' is now shown to customers with the verified check':'Verification removed for '+c.n)},
+ bell:()=>{ui.bellOpen=!ui.bellOpen;if(ui.bellOpen){UNREAD=0;ui.banner=null;stopFlash()}ac();render()},
+ snd:()=>{SND=!SND;try{localStorage.setItem('tazk-admin-snd',SND?'1':'0')}catch(e){}if(SND)chime();render()},
+ dn:()=>{try{Notification.requestPermission().then(()=>render())}catch(e){}},
  retry:()=>{ui.loadErr='';render();loadDash()},
  addpass:()=>{if(!ui.np.cid)return;act(()=>api('/admin/passes',{method:'POST',body:{customer_id:ui.np.cid,type:ui.np.type}}),'Pass sold');ui.np.cid=''},
  adv:a=>{const j=S.jobs.find(x=>x.id===a.i);if(!j||!nextStatus[j.status])return;if(j.status==='dispatching'&&!j.crew)return;
@@ -422,6 +468,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.c)return;const f=C[t.dataset.c];if(f)f(t)});
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.i==='ph'||t.dataset.i==='email'||t.dataset.i==='pw'))ui.au[t.dataset.i]=t.value;
 });
+document.addEventListener('click',e=>{ac();if(ui.bellOpen&&!e.target.closest('.npanel,[data-a=bell]')){ui.bellOpen=false;render()}},true);
 document.addEventListener('submit',async e=>{if(e.target.id!=='auf')return;e.preventDefault();
  if(LIVE){const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase(),pw=au.pw||'';
   if(!/^\S+@\S+\.\S+$/.test(em)||pw.length<8){au.err='Enter your admin email and password.';render();return}
@@ -433,7 +480,7 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='auf')return;e.pre
   return}
  const v=(ui.au.ph||'').trim();if(!/^\d{4}$/.test(v)){ui.au.err='Enter your 4 digit access code.';render();return}
  auth=true;try{localStorage.setItem(AUTH_KEY,'1')}catch(x){}log('Signed in to the admin console');render()});
-if(LIVE){setInterval(()=>{if(auth&&SES&&!document.hidden)loadDash(true)},15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&auth&&SES)loadDash(true)})}
+if(LIVE){setInterval(()=>{if(auth&&SES)loadDash(true)},10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){stopFlash();if(auth&&SES)loadDash(true)}})}
 render();
 if(LIVE&&auth&&SES)loadDash();
 })();
