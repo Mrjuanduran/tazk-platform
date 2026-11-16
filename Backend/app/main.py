@@ -129,6 +129,10 @@ class ServicePatch(BaseModel):
     base_price: Optional[float] = Field(default=None, ge=0, le=100000)
 
 
+class VerifyBody(BaseModel):
+    verified: bool
+
+
 class PassCreate(BaseModel):
     customer_id: str
     type: str
@@ -413,13 +417,44 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
         fail("CREATE_REQUEST_ERROR", e, "Could not create service request")
 
 
+def short_name(full):
+    parts = (full or "").split()
+    if not parts:
+        return "Your operator"
+    return parts[0] + (" " + parts[-1][0] + "." if len(parts) > 1 else "")
+
+
+def attach_operator(rows):
+    """Customers see who is coming: first name, last initial and whether TAZK verified them."""
+    ids = [r["id"] for r in rows]
+    if not ids:
+        return rows
+    try:
+        a = db.table("job_assignments").select("request_id,crew_user_id").in_("request_id", ids).execute().data or []
+        crew_ids = list({x["crew_user_id"] for x in a})
+        info = {}
+        if crew_ids:
+            try:
+                ps = db.table("profiles").select("id,full_name,verified").in_("id", crew_ids).execute().data or []
+            except Exception:   # the verified column is added by sql/005
+                ps = db.table("profiles").select("id,full_name").in_("id", crew_ids).execute().data or []
+            info = {p["id"]: p for p in ps}
+        by_req = {x["request_id"]: info.get(x["crew_user_id"]) for x in a}
+        for r in rows:
+            p = by_req.get(r["id"])
+            r["operator"] = {"name": short_name(p.get("full_name")), "verified": bool(p.get("verified"))} if p else None
+    except Exception as e:
+        print(f"TAZK_OPERATOR_ERROR: {type(e).__name__}: {e}", flush=True)
+    return rows
+
+
 @app.get("/requests")
 def list_requests(user=Depends(get_user)):
     role = user["role"]
     if role == "admin":
         return db.table("service_requests").select("*").order("created_at", desc=True).execute().data
     if role == "customer":
-        return db.table("service_requests").select("*").eq("customer_id", user["id"]).order("created_at", desc=True).execute().data
+        return attach_operator(db.table("service_requests").select("*").eq("customer_id", user["id"]).order("created_at", desc=True).execute().data or [])
     if role == "crew":
         available = db.table("service_requests").select("*").in_("status", ["pending", "confirmed"]).order("created_at").execute()
         assignments = db.table("job_assignments").select("request_id").eq("crew_user_id", user["id"]).execute()
@@ -451,7 +486,10 @@ def get_request(request_id: str, user=Depends(get_user)):
         raise HTTPException(status_code=404, detail="Request not found")
     visits = db.table("job_visits").select("*").eq("request_id", request_id).order("visit_no").execute().data
     a = db.table("job_assignments").select("crew_user_id,assigned_at").eq("request_id", request_id).limit(1).execute().data
-    return {**r.data[0], "visits": visits, "assignment": a[0] if a else None}
+    row = {**r.data[0], "visits": visits, "assignment": a[0] if a else None}
+    if user["role"] == "customer":
+        attach_operator([row])
+    return row
 
 
 # --------------------------------------------------
@@ -616,6 +654,16 @@ def admin_crew(user=Depends(get_user)):
              "cash_owed": float(status.get(p["id"], {}).get("cash_owed", 0))} for p in people]
 
 
+@app.post("/admin/crew/{crew_id}/verify")
+def crew_verify(crew_id: str, body: VerifyBody, user=Depends(get_user)):
+    """Mark a Crew member verified only after their identity and background check are done."""
+    require_role(user, ["admin"])
+    r = db.table("profiles").update({"verified": body.verified, "verified_at": datetime.now(pr.CHI).isoformat() if body.verified else None}).eq("id", crew_id).eq("role", "crew").execute()
+    if not r.data:
+        raise HTTPException(status_code=404, detail="Crew member not found")
+    return {"status": "ok", "verified": body.verified}
+
+
 @app.post("/admin/crew/{crew_id}/turn-in")
 def crew_turn_in(crew_id: str, user=Depends(get_user)):
     require_role(user, ["admin"])
@@ -705,7 +753,10 @@ def admin_dashboard(user=Depends(get_user)):
     slug_of = {x["id"]: x for x in services}
     reqs = db.table("service_requests").select("*").order("created_at", desc=True).limit(300).execute().data or []
     assigns = {a["request_id"]: a["crew_user_id"] for a in (db.table("job_assignments").select("request_id,crew_user_id").execute().data or [])}
-    people = {p["id"]: p for p in (db.table("profiles").select("id,full_name,phone,role").execute().data or [])}
+    try:
+        people = {p["id"]: p for p in (db.table("profiles").select("id,full_name,phone,role,verified").execute().data or [])}
+    except Exception:   # before sql/005 the column does not exist
+        people = {p["id"]: p for p in (db.table("profiles").select("id,full_name,phone,role").execute().data or [])}
     status = {x["user_id"]: x for x in (db.table("crew_status").select("*").execute().data or [])}
     passes = db.table("season_passes").select("*").order("created_at", desc=True).execute().data or []
     apps = db.table("crew_applications").select("*").eq("status", "new").order("created_at").execute().data or []
@@ -732,7 +783,8 @@ def admin_dashboard(user=Depends(get_user)):
         })
     crew = [{"id": p["id"], "name": p.get("full_name") or "Crew", "phone": p.get("phone"),
              "online": bool(status.get(p["id"], {}).get("online")), "zone": status.get(p["id"], {}).get("zone"),
-             "cash_owed": float(status.get(p["id"], {}).get("cash_owed") or 0), "jobs_done": done_by.get(p["id"], 0)}
+             "cash_owed": float(status.get(p["id"], {}).get("cash_owed") or 0), "jobs_done": done_by.get(p["id"], 0),
+             "verified": bool(p.get("verified"))}
             for p in people.values() if p.get("role") == "crew"]
     passes_out = [{**x, "customer": (people.get(x["customer_id"]) or {}).get("full_name") or "Customer"} for x in passes]
     customers = [{"id": p["id"], "name": p.get("full_name") or "Customer", "phone": p.get("phone")}
