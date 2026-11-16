@@ -114,7 +114,9 @@ textarea{width:100%;min-height:150px;background:var(--bg);border:1px solid var(-
 <script>
 (function(){
 'use strict';
-const KEY='tazk-admin-v1',AUTH_KEY='tazk-admin-auth-v1',AUTH_DEMO=true; // Demo sign-in: any 4 digit code. Real sign-in comes with the backend (and Cloudflare Access).
+const KEY='tazk-admin-v1',AUTH_KEY='tazk-admin-auth-v1',SES_KEY='tazk-admin-session-v1';
+// LIVE: real admin account (Supabase Auth, role admin) and real data (TAZK API). Set LIVE=false for the offline demo.
+const LIVE=true,API_URL='https://tazk-api.onrender.com',SB_URL='https://uxqaxsudsgfzvlduwjff.supabase.co',SB_KEY='sb_publishable_RsVkM32iXoHTmms5Q1T19w_QZbXYTbM';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'$'+(Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
@@ -154,13 +156,74 @@ function seed(){
  return {cfg:JSON.parse(JSON.stringify(DEFAULT_CFG)),crew,jobs,buyers,apps,rev:[310,420,265,515,390,640,479],log:[{t:now0-2*H,m:'Admin console opened (demo data)'}],sim:'snow',inches:3.2,hoursTo:14};
 }
 let S=null;
-try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}
-if(!S||!S.cfg)S=seed();
+if(!LIVE){try{S=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){}}
+if(!S||!S.cfg)S=LIVE?{cfg:JSON.parse(JSON.stringify(DEFAULT_CFG)),crew:[],jobs:[],buyers:[],apps:[],customers:[],rev:[0,0,0,0,0,0,0],log:[],sim:'off',inches:0,hoursTo:0,svcIds:{}}:seed();
 // fill any config keys added later
 S.cfg=Object.assign({},DEFAULT_CFG,S.cfg);
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-let auth=false;try{auth=localStorage.getItem(AUTH_KEY)==='1'}catch(e){}
-const ui={tab:'home',filter:'open',au:{ph:'',step:'pin',err:''},toast:'',showCfg:false,pv:{scope:80,inches:3.2,lvl:'standard'}};
+const save=()=>{if(LIVE)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+let auth=false,SES=null;
+if(LIVE){try{SES=JSON.parse(localStorage.getItem(SES_KEY)||'null')}catch(e){}auth=!!SES}
+else{try{auth=localStorage.getItem(AUTH_KEY)==='1'}catch(e){}}
+const saveSes=()=>{try{SES?localStorage.setItem(SES_KEY,JSON.stringify(SES)):localStorage.removeItem(SES_KEY)}catch(e){}};
+async function sbAuth(path,body){
+ const r=await fetch(SB_URL+'/auth/v1/'+path,{method:'POST',headers:{'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(j.msg||j.error_description||j.message||'Could not sign in. Try again.');
+ return j}
+const setSes=j=>{SES={access:j.access_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in||3600)*1000-60000};saveSes()};
+async function token(){
+ if(!SES)return null;
+ if(Date.now()>SES.exp){try{setSes(await sbAuth('token?grant_type=refresh_token',{refresh_token:SES.refresh}))}catch(e){SES=null;saveSes();return null}}
+ return SES.access}
+async function api(path,opt){
+ opt=opt||{};const t=await token();
+ if(!t)throw Object.assign(new Error('Please sign in again.'),{code:401});
+ let r;const safe=(opt.method||'GET')==='GET';
+ for(let n=0;;n++){
+  try{r=await fetch(API_URL+path,{method:opt.method||'GET',headers:Object.assign({'Authorization':'Bearer '+t},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined});break}
+  catch(e){if(safe&&n<3){await new Promise(z=>setTimeout(z,4000));continue}throw Object.assign(new Error('Could not reach TAZK. Check your connection.'),{code:0})}
+ }
+ let j=null;try{j=await r.json()}catch(e){}
+ if(!r.ok){const m=j&&j.detail;throw Object.assign(new Error(typeof m==='string'?m:'Something went wrong. Try again.'),{code:r.status})}
+ return j}
+const SVN={cleaning:'Move-out cleaning',snow:'Snow removal',battery:'Battery boost',junk:'Junk removal',handyman:'Handyman',turnover:'Property turnover'};
+const SZ={studio:'Studio','1bed':'1 bedroom','2bed':'2 bedrooms','3bed':'3+ bedrooms',item:'1 large item',few:'A few items',garage:'Garage or basement',truck:'Full truckload','1h':'1 hour','2h':'2 hours',half:'Half day'};
+const ST_MAP={pending:'dispatching',confirmed:'dispatching',assigned:'assigned',en_route:'enroute',in_progress:'working',completed:'done'};
+let LOADING=false,LOADED=false,CFGT=null;
+function applyDash(d){
+ const c=d.config,sv=d.services||[];S.svcIds={};
+ Object.keys(S.cfg.services).forEach(k=>{S.cfg.services[k].on=false});
+ sv.forEach(x=>{if(!x.slug)return;S.svcIds[x.slug]=x.id;S.cfg.services[x.slug]=Object.assign(S.cfg.services[x.slug]||{n:x.name||x.slug},{n:x.name||SVN[x.slug]||x.slug,on:!!x.active,base:+x.base_price||0})});
+ S.cfg.payOnSite=c.payOnSite;S.cfg.snowWindowHours=c.snowWindowHours;S.cfg.rush={asap:c.rush.asap,today:c.rush.today};
+ S.cfg.snow={on:c.snow.on,tiers:c.snow.tiers.map(t=>({n:t.label,max:t.max,m:t.mult})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{n:l.label,m:l.mult}])),afterHours:c.snow.afterHours,cap:c.snow.cap,alertIn:c.snow.alertIn};
+ S.cfg.pass={season:{price:c.pass.season.price,storms:c.pass.season.storms,visits:1},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms,visits:3},pilotSlots:c.pass.pilotSlots,costPerVisit:c.pass.costPerVisit};
+ S.serverCfg=c;
+ const cn={};(d.crew||[]).forEach(x=>{cn[x.id]=x.name});
+ S.jobs=(d.jobs||[]).filter(j=>j.status!=='cancelled'&&j.svc).map(j=>({id:j.id,customer:j.customer,svc:j.svc,
+  title:(SVN[j.svc]||j.svc_name)+(j.svc==='snow'?'':(j.size&&SZ[j.size]?' · '+SZ[j.size]:'')),zone:j.zone,address:j.address,price:j.price,status:ST_MAP[j.status]||'dispatching',crew:j.crew_id||null,
+  when:j.svc==='snow'?'Next storm':({asap:'ASAP',today:'Today',tomorrow:'Tomorrow',date:'Scheduled'}[j.when_mode]||'Tomorrow'),lvl:j.svc==='snow'?(j.level||'standard'):null,
+  pass:j.pass_id?'pass':null,at:Date.parse(j.created_at)||Date.now()}));
+ S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone}));
+ S.apps=(d.applications||[]).map(a=>({id:a.id,n:a.full_name,phone:a.phone,email:a.email,skills:a.skills||'—',zone:a.zone||'—',st:'new'}));
+ S.buyers=(d.passes||[]).map(p=>({id:p.id,n:p.customer,type:p.type,used:p.storms_used||0,zone:'',paid:+p.price||0}));
+ S.customers=d.customers||[];S.rev=d.revenue_7d||S.rev;
+ const st=d.storm||{};S.sim=st.active?'on':'off';S.inches=st.inches||0;S.hoursTo=st.hours_to||0;S.stormInfo=st;
+ LOADED=true}
+async function loadDash(quiet){
+ if(!LIVE||!SES||LOADING)return;LOADING=true;
+ try{applyDash(await api('/admin/dashboard'));ui.loadErr='';if(!typing())render()}
+ catch(e){if(e.code===401||e.code===403){forceOut(e.code===403?'This account is not an admin.':'Please sign in again.')}else{ui.loadErr=e.message;if(!quiet&&!LOADED)render()}}
+ finally{LOADING=false}}
+function forceOut(msg){SES=null;saveSes();auth=false;LOADED=false;ui.au={ph:'',email:'',pw:'',err:msg||'',busy:false};render()}
+const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='range'&&a.id!=='aupw'&&a.id!=='auem')};
+// run a server change, then reload so the screen always shows what is really saved
+async function act(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await loadDash(true);render()}catch(e){if(e.code===401||e.code===403)return forceOut(e.message);toast(e.message);await loadDash(true)}}
+function pushCfg(){clearTimeout(CFGT);CFGT=setTimeout(()=>{if(!LIVE)return;const sc=S.serverCfg||{snow:{tiers:[]}},c=S.cfg;
+ const body={payOnSite:c.payOnSite,snowWindowHours:c.snowWindowHours,rush:{asap:c.rush.asap,today:c.rush.today},
+  snow:{cap:c.snow.cap,tiers:c.snow.tiers.map((t,i)=>Object.assign({},(sc.snow.tiers||[])[i]||{},{label:t.n,max:t.max,mult:t.m})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{mult:l.m}]))},
+  pass:{season:{price:c.pass.season.price,storms:c.pass.season.storms},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms},costPerVisit:c.pass.costPerVisit}};
+ act(()=>api('/admin/config',{method:'PUT',body:{config:body}}),'Saved. Every app uses it now.')},700)}
+const ui={tab:'home',filter:'open',au:{ph:'',email:'',pw:'',err:'',busy:false},toast:'',showCfg:false,loadErr:'',np:{cid:'',type:'season'},pv:{scope:80,inches:3.2,lvl:'standard'}};
 const log=m=>{S.log.unshift({t:Date.now(),m});S.log=S.log.slice(0,30);save()};
 const ago=t=>{const m=Math.round((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago'};
 
@@ -183,34 +246,35 @@ function stormInfo(){
 }
 function viewHome(){
  const st=stormInfo(),o=open(),need=S.jobs.filter(j=>j.status==='dispatching').length,cash=S.crew.reduce((a,c)=>a+c.cash,0);
- const todayRev=S.jobs.filter(j=>j.status==='done').reduce((a,j)=>a+j.price,0)+S.rev[6];
+ const todayRev=LIVE?S.rev[6]:S.jobs.filter(j=>j.status==='done').reduce((a,j)=>a+j.price,0)+S.rev[6];
  const mx=Math.max(...S.rev,1);
- return `<div class="top"><div><h1>Overview</h1><div class="muted">Saturday operations in DuPage County</div></div></div>
+ return `<div class="top"><div><h1>Overview</h1><div class="muted">Operations in DuPage County</div></div></div>
  <div class="grid g4 k">
-  <div class="card kpi"><span class="lab">Revenue today</span><span class="big num">${money(todayRev)}</span><span class="sm muted">Demo figures</span></div>
+  <div class="card kpi"><span class="lab">Revenue today</span><span class="big num">${money(todayRev)}</span><span class="sm muted">${LIVE?'Completed jobs today':'Demo figures'}</span></div>
   <div class="card kpi"><span class="lab">Open jobs</span><span class="big num">${o.length}</span><span class="sm ${need?'':'muted'}">${need?`<b>${need} need a crew</b>`:'All assigned'}</span></div>
-  <div class="card kpi"><span class="lab">Crew online</span><span class="big num">${S.crew.filter(c=>c.online).length}/${S.crew.length}</span><span class="sm muted">${S.crew.map(c=>c.n.split(' ')[0]).join(', ')}</span></div>
+  <div class="card kpi"><span class="lab">Crew online</span><span class="big num">${S.crew.filter(c=>c.online).length}/${S.crew.length}</span><span class="sm muted">${S.crew.map(c=>c.n.split(' ')[0]).join(', ')||'No crew yet'}</span></div>
   <div class="card kpi"><span class="lab">Cash to collect</span><span class="big num">${money(cash)}</span><span class="sm muted">From pay on site jobs</span></div>
  </div>
  <div class="grid g2">
   <section class="card ring"><div class="row between"><h3>Storm status</h3><span class="pill ${S.sim==='off'?'n':''}">${S.sim==='off'?'No snow':st.t.n}</span></div>
-   ${S.sim==='off'?'<div class="muted">No snow in the forecast. Pricing stays at the base rate.</div>':`<div><b class="num" style="font-size:22px">${st.i} in</b> <span class="muted">starting in about ${S.hoursTo} h</span></div>
+   ${S.sim==='off'?'<div class="muted">No snow in the forecast. Pricing stays at the base rate.</div>':`<div><b class="num" style="font-size:22px">${st.i} in</b> <span class="muted">${S.hoursTo>0?'starting in about '+S.hoursTo+' h':'snowing now or just finished'}</span></div>
    <div class="sm muted">Estimated ${st.visits} visits for ${st.crewOn} crew. About ${st.hrs.toFixed(1)} h of work after the snow stops.</div>
    ${st.late?`<div class="alert bad">${ic('snow',18)}<span>This is over our ${S.cfg.snowWindowHours} hour promise. Warn customers now.</span></div>`:`<div class="alert ok"><span>On track for the ${S.cfg.snowWindowHours} hour window.</span></div>`}`}
    <button class="btn ghost" data-a="tab" data-t="storm">Open storm control</button></section>
   <section class="card line"><h3>Revenue, last 7 days</h3><div class="bars">${S.rev.map((v,i)=>`<div class="${i===6?'today':''}"><span class="num">${v}</span><i style="height:${Math.max(3,v/mx*78)}px"></i><span>${['M','T','W','T','F','S','S'][i]}</span></div>`).join('')}</div></section>
  </div>
- <section class="card line"><h3>Recent activity</h3>${S.log.slice(0,6).map(l=>`<div class="li"><span>${esc(l.m)}</span><span class="muted sm">${ago(l.t)}</span></div>`).join('')}</section>`;
+ <section class="card line"><h3>Recent activity</h3>${(LIVE?S.jobs.slice().sort((a,b)=>b.at-a.at).slice(0,6).map(j=>({m:j.title+' for '+j.customer+': '+STATUS[j.status][0],t:j.at})):S.log.slice(0,6)).map(l=>`<div class="li"><span>${esc(l.m)}</span><span class="muted sm">${ago(l.t)}</span></div>`).join('')||'<div class="muted">No jobs yet.</div>'}</section>`;
 }
 function jobRow(j){
  const [lab,cls]=STATUS[j.status];
  const lv=j.lvl?S.cfg.snow.levels[j.lvl].n:'';
  return `<div class="card line"><div class="row between wrap"><div style="min-width:0"><b>${esc(j.title)}</b><div class="sm muted">${esc(j.customer)} · ${esc(j.zone)} · ${esc(j.when)}${lv?' · '+esc(lv):''}</div></div>
   <div class="row"><span class="pill ${cls}">${lab}</span><b class="num">${money(j.price)}</b></div></div>
-  ${j.pass?`<div class="row wrap"><span class="pill">${j.pass==='vip'?'VIP All-Access':'Season Pass'} · storm ${j.passN}</span><span class="sm muted">Prepaid with the pass</span></div>`:''}
+  ${j.pass?`<div class="row wrap"><span class="pill">${LIVE?'Season Pass':(j.pass==='vip'?'VIP All-Access':'Season Pass')}${j.passN?' · storm '+j.passN:''}</span><span class="sm muted">Prepaid with the pass</span></div>`:''}
   <div class="row wrap">
-   <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'?'disabled':''}><option value="">Unassigned</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
-   ${j.status!=='done'?`<button class="btn sm" data-a="adv" data-i="${j.id}" ${j.status==='dispatching'&&!j.crew?'disabled':''}>${{dispatching:'Assign',assigned:'Mark on the way',enroute:'Mark working',working:'Mark done'}[j.status]}</button>`:''}
+   <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'?'disabled':''}><option value="" ${LIVE&&j.crew?'disabled':''}>Unassigned</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
+   ${j.status!=='done'&&!(LIVE&&(j.status==='dispatching'||j.status==='working'))?`<button class="btn sm" data-a="adv" data-i="${j.id}" ${j.status==='dispatching'&&!j.crew?'disabled':''}>${{dispatching:'Assign',assigned:'Mark on the way',enroute:'Mark working',working:'Mark done'}[j.status]}</button>`:''}
+   ${LIVE&&j.address?`<div class="sm muted" style="flex-basis:100%">${esc(j.address)}</div>`:''}
   </div></div>`;
 }
 function viewDispatch(){
@@ -224,13 +288,13 @@ function viewDispatch(){
 const fld=(label,html)=>`<div class="field"><span class="lab">${label}</span>${html}</div>`;
 function viewStorm(){
  const c=S.cfg.snow,st=stormInfo(),pv=ui.pv,t=tierFor(pv.inches);
- return `<div class="top"><div><h1>Storm control</h1><div class="muted">Forecast, delay warning and pricing factors</div></div><button class="btn lime" data-a="cfg">Export config</button></div>
+ return `<div class="top"><div><h1>Storm control</h1><div class="muted">Forecast, delay warning and pricing factors</div></div>${LIVE?'':'<button class="btn lime" data-a="cfg">Export config</button>'}</div>
  ${ui.showCfg?`<section class="card line"><h3>Config JSON</h3><div class="sm muted">Copy this into the customer app settings. When the backend is live, the apps read it automatically.</div><textarea id="cfgtxt" readonly>${esc(JSON.stringify(S.cfg,null,1))}</textarea><div class="row"><button class="btn sm" data-a="copycfg">Copy</button><button class="btn ghost sm" data-a="cfg">Close</button></div></section>`:''}
- <section class="card ring"><div class="row between wrap"><h3>Forecast (demo)</h3><div class="chips">${[['off','No snow'],['on','Snow']].map(x=>`<button class="chip ${(S.sim==='off')===(x[0]==='off')?'on':''}" data-a="sim" data-v="${x[0]}">${x[1]}</button>`).join('')}</div></div>
-  ${S.sim==='off'?'<div class="muted">Turn on snow to simulate a storm.</div>':`<div class="grid g2">${fld('Expected inches: <b class="num">'+S.inches+' in</b>',`<input type="range" min="0.1" max="12" step="0.1" value="${S.inches}" data-c="inches" aria-label="Expected inches">`)}${fld('Starts in: <b class="num">'+S.hoursTo+' h</b>',`<input type="range" min="1" max="72" step="1" value="${S.hoursTo}" data-c="hoursTo" aria-label="Hours until snow">`)}</div>
+ <section class="card ring"><div class="row between wrap"><h3>Forecast${LIVE?' (live, Open-Meteo)':' (demo)'}</h3>${LIVE?'':`<div class="chips">${[['off','No snow'],['on','Snow']].map(x=>`<button class="chip ${(S.sim==='off')===(x[0]==='off')?'on':''}" data-a="sim" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`}</div>
+  ${S.sim==='off'?`<div class="muted">${LIVE?'No snow in the forecast.':'Turn on snow to simulate a storm.'}</div>`:`${LIVE?`<div><b class="num" style="font-size:22px">${S.inches} in</b> <span class="muted">${S.hoursTo>0?'starting in about '+S.hoursTo+' h':'snowing now or just finished'}</span></div>`:`<div class="grid g2">${fld('Expected inches: <b class="num">'+S.inches+' in</b>',`<input type="range" min="0.1" max="12" step="0.1" value="${S.inches}" data-c="inches" aria-label="Expected inches">`)}${fld('Starts in: <b class="num">'+S.hoursTo+' h</b>',`<input type="range" min="1" max="72" step="1" value="${S.hoursTo}" data-c="hoursTo" aria-label="Hours until snow">`)}</div>`}
   <div class="row wrap"><span class="pill">${st.t.n}</span><span class="muted sm">Pricing factor x${st.t.m.toFixed(2)}</span></div>
   <div class="grid g3 k"><div><span class="lab">Estimated visits</span><div class="num" style="font-size:20px;font-weight:700">${st.visits}</div></div><div><span class="lab">Crew online</span><div class="num" style="font-size:20px;font-weight:700">${st.crewOn}</div></div><div><span class="lab">Work after snow</span><div class="num" style="font-size:20px;font-weight:700">${st.hrs.toFixed(1)} h</div></div></div>
-  ${st.late?`<div class="alert bad"><span>Over the ${S.cfg.snowWindowHours} hour promise. It is better to warn than to fall short.</span></div><button class="btn" data-a="warn">Warn ${S.jobs.filter(j=>j.svc==='snow'&&j.status!=='done').length} snow customers about the delay</button>`:`<div class="alert ok"><span>On track. Send the heads up so customers know we are ready.</span></div><button class="btn ghost" data-a="ready">Send "Tomorrow it snows, we are ready"</button>`}`}</section>
+  ${st.late?`<div class="alert bad"><span>Over the ${S.cfg.snowWindowHours} hour promise. It is better to warn than to fall short.</span></div>${LIVE?'':`<button class="btn" data-a="warn">Warn ${S.jobs.filter(j=>j.svc==='snow'&&j.status!=='done').length} snow customers about the delay</button>`}`:`<div class="alert ok"><span>On track for the ${S.cfg.snowWindowHours} hour window.</span></div>${LIVE?'':`<button class="btn ghost" data-a="ready">Send "Tomorrow it snows, we are ready"</button>`}`}${LIVE?'<div class="sm muted">Storm alerts are recorded automatically. Sending them by text and push comes next.</div>':''}`}</section>
  <div class="grid g2">
   <section class="card line"><h3>Storm factors</h3><div class="sm muted">Multiplier by forecast inches. The customer never picks inches.</div>
    ${c.tiers.map((t,i)=>`<div class="row"><span style="flex:1">${esc(t.n)}<span class="sm muted"> ${i===c.tiers.length-1?'above '+c.tiers[i-1].max+' in':'up to '+t.max+' in'}</span></span><input type="number" step="0.05" min="1" style="width:84px" value="${t.m}" data-c="tier" data-i="${i}" aria-label="${esc(t.n)} multiplier"></div>`).join('')}</section>
@@ -247,10 +311,10 @@ function viewStorm(){
 }
 function viewCrew(){
  return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash</div></div></div>
- <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>Jobs today</th><th>Earned</th><th>Cash to turn in</th><th></th></tr></thead><tbody>
- ${S.crew.map(c=>`<tr><td><b>${esc(c.n)}</b></td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${money(c.earn)}</td><td class="num">${money(c.cash)}</td><td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
+ <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th><th></th></tr></thead><tbody>
+ ${S.crew.map(c=>`<tr><td><b>${esc(c.n)}</b>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td><td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
  <section class="card line"><div class="row between"><h3>Crew applications</h3><span class="muted sm">Partner Pros are closed for now</span></div>
- ${S.apps.filter(a=>a.st==='new').map(a=>`<div class="li"><div><b>${esc(a.n)}</b><div class="sm muted">${esc(a.phone)} · ${esc(a.zone)} · ${esc(a.skills)}</div></div><div class="row"><button class="btn sm" data-a="appok" data-i="${a.id}">Approve</button><button class="btn sm ghost" data-a="appno" data-i="${a.id}">Decline</button></div></div>`).join('')||'<div class="muted">No new applications.</div>'}</section>`;
+ ${S.apps.filter(a=>a.st==='new').map(a=>`<div class="li"><div><b>${esc(a.n)}</b><div class="sm muted">${esc(a.phone)}${a.email?' · '+esc(a.email):''} · ${esc(a.zone)} · ${esc(a.skills)}</div></div><div class="row"><button class="btn sm" data-a="appok" data-i="${a.id}">Approve</button><button class="btn sm ghost" data-a="appno" data-i="${a.id}">Decline</button></div></div>`).join('')||'<div class="muted">No new applications.</div>'}</section>`;
 }
 function viewPass(){
  const P=S.cfg.pass,B=S.buyers,rev=B.reduce((a,b)=>a+b.paid,0);
@@ -265,8 +329,8 @@ function viewPass(){
   <div class="row between"><span class="muted">Cost if every storm is used</span><b class="num">${money(cost(t))}</b></div>
   <div class="row between"><span class="muted">Margin at the cap</span><b class="num" style="color:var(${margin(t)>=0?'--good':'--crit'})">${money(margin(t))}</b></div></section>`).join('')}</div>
  <section class="card line"><div class="grid g2">${fld('Your cost per visit (labor, fuel, salt)',`<input type="number" min="0" value="${P.costPerVisit}" data-c="cpv" aria-label="Cost per visit">`)}<div class="sm muted">The margin above uses this number. Adjust it as you learn the real cost.</div></div></section>
- <section class="card line"><h3>Pass holders</h3>${B.map(b=>{const cap=P[b.type].storms;return `<div class="li"><div><b>${esc(b.n)}</b><div class="sm muted">${esc(b.zone)} · ${b.type==='vip'?'VIP All-Access':'Season Pass'} · paid ${money(b.paid)}</div></div><div style="text-align:right"><b class="num">${b.used} of ${cap}</b><div class="sm muted">storms used</div></div></div>`}).join('')}
-  <div class="row"><button class="btn sm" data-a="addbuyer" ${B.length>=P.pilotSlots?'disabled':''}>Add demo buyer</button></div></section>`;
+ <section class="card line"><h3>Pass holders</h3>${B.map(b=>{const cap=P[b.type].storms;return `<div class="li"><div><b>${esc(b.n)}</b><div class="sm muted">${b.zone?esc(b.zone)+' · ':''}${b.type==='vip'?'VIP All-Access':'Season Pass'} · paid ${money(b.paid)}</div></div><div style="text-align:right"><b class="num">${b.used} of ${cap}</b><div class="sm muted">storms used</div></div></div>`}).join('')}
+  ${LIVE?`<div class="row wrap"><div class="field" style="flex:1;min-width:160px"><label class="sr lab" for="npc">Customer</label><select id="npc" data-c="npc"><option value="">Choose a customer</option>${S.customers.map(c=>`<option value="${c.id}" ${ui.np.cid===c.id?'selected':''}>${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('')}</select></div><select data-c="npt" aria-label="Pass type"><option value="season" ${ui.np.type==='season'?'selected':''}>Season Pass</option><option value="vip" ${ui.np.type==='vip'?'selected':''}>VIP All-Access</option></select><button class="btn sm" data-a="addpass" ${B.length>=P.pilotSlots||!ui.np.cid?'disabled':''}>Sell pass</button></div><div class="sm muted">Manual sale for the pilot. Online checkout comes with card payments.</div>`:`<div class="row"><button class="btn sm" data-a="addbuyer" ${B.length>=P.pilotSlots?'disabled':''}>Add demo buyer</button></div>`}</section>`;
 }
 function viewServices(){
  const C=S.cfg;
@@ -277,10 +341,17 @@ function viewServices(){
   <div class="li"><div><b>Pay on site</b><div class="sm muted">Customers can pay in cash or card when the crew arrives</div></div><button class="sw" data-a="pos" aria-pressed="${C.payOnSite}" aria-label="Pay on site"></button></div>
   <div class="li"><div><b>ASAP surcharge</b><div class="sm muted">Added to non snow services</div></div><div class="row"><input type="number" step="1" min="0" style="width:80px" value="${Math.round(C.rush.asap*100)}" data-c="rasap" aria-label="ASAP percent"><span class="muted">%</span></div></div>
   <div class="li"><div><b>Today surcharge</b></div><div class="row"><input type="number" step="1" min="0" style="width:80px" value="${Math.round(C.rush.today*100)}" data-c="rtoday" aria-label="Today percent"><span class="muted">%</span></div></div></section>
- <div class="row"><button class="btn ghost" data-a="reset">Restore demo data</button></div>`;
+ ${LIVE?'':'<div class="row"><button class="btn ghost" data-a="reset">Restore demo data</button></div>'}`;
 }
 function viewAuth(){
  const a=ui.au;
+ if(LIVE)return `<main class="wel"><form id="auf" novalidate><div class="logo">TAZK<i>!</i><small>Admin</small></div>
+  <div><h1>Operations console</h1><div class="muted">Jobs, crew, storms and pricing in one place.</div></div>
+  <div class="field"><label class="lab" for="auem">Email</label><input id="auem" type="email" autocomplete="username" inputmode="email" value="${esc(a.email)}" data-i="email"></div>
+  <div class="field"><label class="lab" for="aupw">Password</label><input id="aupw" type="password" autocomplete="current-password" value="${esc(a.pw)}" data-i="pw"></div>
+  ${a.err?`<div class="alert bad" role="alert">${esc(a.err)}</div>`:''}
+  <button class="btn" type="submit" ${a.busy?'disabled':''}>${a.busy?'Signing in...':'Open console'}</button>
+  <div class="sm muted">Admin accounts only.</div></form></main>`;
  return `<main class="wel"><form id="auf" novalidate><div class="logo">TAZK<i>!</i><small>Admin</small></div>
   <div><h1>Operations console</h1><div class="muted">Jobs, crew, storms and pricing in one place.</div></div>
   <div class="field"><label class="lab" for="aupin">Access code</label><input id="aupin" type="password" inputmode="numeric" maxlength="4" autocomplete="one-time-code" placeholder="4 digits" value="${esc(a.ph)}" data-i="ph"></div>
@@ -292,12 +363,13 @@ function render(){
  const root=$('#app');
  if(!auth){root.innerHTML=viewAuth();return}
  const nb=S.jobs.filter(j=>j.status==='dispatching').length;
+ if(LIVE&&!LOADED){root.innerHTML=`<main class="wel"><div class="logo">TAZK<i>!</i><small>Admin</small></div><div class="muted">${ui.loadErr?esc(ui.loadErr):'Loading your operation...'}</div>${ui.loadErr?'<button class="btn" data-a="retry">Try again</button><button class="btn ghost" data-a="signout">Sign out</button>':''}</main>`;return}
  const tabs=[['home','Overview','home'],['dispatch','Dispatch','board'],['storm','Storm','snow'],['crew','Crew','users'],['pass','Season Pass','ticket'],['services','Services','tune']];
  const v={home:viewHome,dispatch:viewDispatch,storm:viewStorm,crew:viewCrew,pass:viewPass,services:viewServices}[ui.tab]();
  root.innerHTML=`<div class="shell"><aside class="side"><div class="logo">TAZK<i>!</i><small>Admin</small></div>
   <nav class="nav" aria-label="Main">${tabs.map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]?'aria-current="page"':''}>${ic(t[2])}${t[1]}${t[0]==='dispatch'&&nb?`<span class="badge">${nb}</span>`:''}</button>`).join('')}</nav>
   <div class="side-foot" style="margin-top:auto"><button class="btn ghost sm" data-a="signout">${ic('out',16)} Sign out</button></div></aside>
-  <main class="main">${v}</main></div>${ui.toast?`<div class="toast" role="status">${esc(ui.toast)}</div>`:''}`;
+  <main class="main">${LIVE&&ui.loadErr?`<div class="alert bad" role="alert">${esc(ui.loadErr)}</div>`:''}${v}</main></div>${ui.toast?`<div class="toast" role="status">${esc(ui.toast)}</div>`:''}`;
 }
 let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{ui.toast='';render()},2600)};
 
@@ -305,7 +377,11 @@ let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{u
 const A={
  tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0)},
  filter:a=>{ui.filter=a.v;render()},
- adv:a=>{const j=S.jobs.find(x=>x.id===a.i);if(!j||!nextStatus[j.status])return;if(j.status==='dispatching'&&!j.crew)return;j.status=nextStatus[j.status];
+ retry:()=>{ui.loadErr='';render();loadDash()},
+ addpass:()=>{if(!ui.np.cid)return;act(()=>api('/admin/passes',{method:'POST',body:{customer_id:ui.np.cid,type:ui.np.type}}),'Pass sold');ui.np.cid=''},
+ adv:a=>{const j=S.jobs.find(x=>x.id===a.i);if(!j||!nextStatus[j.status])return;if(j.status==='dispatching'&&!j.crew)return;
+  if(LIVE){const to={assigned:'en_route',enroute:'in_progress'}[j.status];if(to)act(()=>api('/requests/'+j.id+'/status',{method:'PATCH',body:{status:to}}));return}
+  j.status=nextStatus[j.status];
   if(j.status==='done'){const c=S.crew.find(x=>x.id===j.crew);if(c){c.jobs++;c.earn=Math.round((c.earn+j.price*.55)*100)/100}}
   log(j.title+' for '+j.customer+': '+STATUS[j.status][0]);save();render()},
  sim:a=>{S.sim=a.v==='off'?'off':'on';save();render()},
@@ -314,37 +390,49 @@ const A={
  cfg:()=>{ui.showCfg=!ui.showCfg;render()},
  copycfg:()=>{const t=$('#cfgtxt');if(!t)return;const done=()=>toast('Config copied');
   try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();toast('Select and copy the text')})}catch(e){t.select();toast('Select and copy the text')}},
- turnin:a=>{const c=S.crew.find(x=>x.id===a.i);if(c){log(c.n+' turned in '+money(c.cash));c.cash=0;save();render()}},
- appok:a=>{const p=S.apps.find(x=>x.id===a.i);if(p){p.st='ok';S.crew.push({id:'c'+Date.now(),n:p.n,online:false,jobs:0,earn:0,cash:0,zone:p.zone});log('Approved '+p.n+' to the Crew');save();render()}},
- appno:a=>{const p=S.apps.find(x=>x.id===a.i);if(p){p.st='no';log('Declined '+p.n);save();render()}},
+turnin:a=>{const c=S.crew.find(x=>x.id===a.i);if(LIVE&&c){act(()=>api('/admin/crew/'+c.id+'/turn-in',{method:'POST'}),c.n+' turned in '+money(c.cash));return}if(c){log(c.n+' turned in '+money(c.cash));c.cash=0;save();render()}},
+ appok:a=>{const p=S.apps.find(x=>x.id===a.i);if(LIVE&&p){act(async()=>{const r=await api('/admin/applications/'+p.id+'/approve',{method:'POST'});toast(r.linked_account?p.n+' is now Crew':p.n+' approved. They get Crew access when they sign up with that email.')});return}if(p){p.st='ok';S.crew.push({id:'c'+Date.now(),n:p.n,online:false,jobs:0,earn:0,cash:0,zone:p.zone});log('Approved '+p.n+' to the Crew');save();render()}},
+ appno:a=>{const p=S.apps.find(x=>x.id===a.i);if(LIVE&&p){act(()=>api('/admin/applications/'+p.id+'/decline',{method:'POST'}),'Declined '+p.n);return}if(p){p.st='no';log('Declined '+p.n);save();render()}},
  addbuyer:()=>{const n=['Sara F.','Dan K.','Nina R.','Paul V.','Eli C.','Gina M.'][S.buyers.length%6],t=S.buyers.length%3===0?'vip':'season';
   S.buyers.push({id:'b'+Date.now(),n,type:t,used:0,zone:'Wheaton',paid:S.cfg.pass[t].price});log(n+' bought a '+(t==='vip'?'VIP All-Access':'Season')+' pass (demo)');save();render()},
- svc:a=>{const s=S.cfg.services[a.k];s.on=!s.on;log(s.n+(s.on?' turned on':' turned off'));save();render()},
- pos:()=>{S.cfg.payOnSite=!S.cfg.payOnSite;save();render()},
+ svc:a=>{const s=S.cfg.services[a.k];if(LIVE){const id=S.svcIds[a.k];if(id)act(()=>api('/admin/services/'+id,{method:'PATCH',body:{active:!s.on}}));return}s.on=!s.on;log(s.n+(s.on?' turned on':' turned off'));save();render()},
+ pos:()=>{S.cfg.payOnSite=!S.cfg.payOnSite;save();render();pushCfg()},
  reset:()=>{S=seed();save();render();toast('Demo data restored')},
- signout:()=>{auth=false;try{localStorage.removeItem(AUTH_KEY)}catch(e){}ui.au={ph:'',step:'pin',err:''};render()}
+ signout:()=>{auth=false;LOADED=false;SES=null;saveSes();try{localStorage.removeItem(AUTH_KEY)}catch(e){}ui.au={ph:'',email:'',pw:'',err:'',busy:false};render()}
 };
 const num=(v,min)=>{const n=parseFloat(v);return isFinite(n)?Math.max(min,n):min};
 const C={
- assign:t=>{const j=S.jobs.find(x=>x.id===t.dataset.i);if(!j)return;j.crew=t.value||null;if(!j.crew&&j.status!=='dispatching')j.status='dispatching';
+ assign:t=>{const j=S.jobs.find(x=>x.id===t.dataset.i);if(!j)return;
+  if(LIVE){if(t.value)act(()=>api('/requests/'+j.id+'/assign',{method:'POST',body:{crew_user_id:t.value}}),'Assigned to '+crewName(t.value));else render();return}j.crew=t.value||null;if(!j.crew&&j.status!=='dispatching')j.status='dispatching';
   if(j.crew&&j.status==='dispatching')j.status='assigned';log(j.title+' assigned to '+crewName(j.crew));save();render()},
  inches:t=>{S.inches=num(t.value,.1);save();render()},hoursTo:t=>{S.hoursTo=num(t.value,1);save();render()},
- tier:t=>{S.cfg.snow.tiers[+t.dataset.i].m=num(t.value,1);save();render()},
- lvl:t=>{S.cfg.snow.levels[t.dataset.k].m=num(t.value,1);save();render()},
- cap:t=>{S.cfg.snow.cap=num(t.value,1);save();render()},win:t=>{S.cfg.snowWindowHours=num(t.value,1);save();render()},
+ tier:t=>{S.cfg.snow.tiers[+t.dataset.i].m=num(t.value,1);save();render();pushCfg()},
+ lvl:t=>{S.cfg.snow.levels[t.dataset.k].m=num(t.value,1);save();render();pushCfg()},
+ cap:t=>{S.cfg.snow.cap=num(t.value,1);save();render();pushCfg()},win:t=>{S.cfg.snowWindowHours=num(t.value,1);save();render();pushCfg()},
  pvscope:t=>{ui.pv.scope=+t.value;render()},pvin:t=>{ui.pv.inches=num(t.value,.1);render()},pvlvl:t=>{ui.pv.lvl=t.value;render()},
- pp:t=>{S.cfg.pass[t.dataset.k].price=num(t.value,0);save();render()},ps:t=>{S.cfg.pass[t.dataset.k].storms=num(t.value,1);save();render()},cpv:t=>{S.cfg.pass.costPerVisit=num(t.value,0);save();render()},
- base:t=>{S.cfg.services[t.dataset.k].base=num(t.value,0);save();render()},
- rasap:t=>{S.cfg.rush.asap=num(t.value,0)/100;save();render()},rtoday:t=>{S.cfg.rush.today=num(t.value,0)/100;save();render()}
+ pp:t=>{S.cfg.pass[t.dataset.k].price=num(t.value,0);save();render();pushCfg()},ps:t=>{S.cfg.pass[t.dataset.k].storms=num(t.value,1);save();render();pushCfg()},cpv:t=>{S.cfg.pass.costPerVisit=num(t.value,0);save();render();pushCfg()},
+ npc:t=>{ui.np.cid=t.value;render()},npt:t=>{ui.np.type=t.value;render()},
+ base:t=>{const v=num(t.value,0);S.cfg.services[t.dataset.k].base=v;save();if(LIVE){const id=S.svcIds[t.dataset.k];if(id)act(()=>api('/admin/services/'+id,{method:'PATCH',body:{base_price:v}}),'Base price saved');return}render()},
+ rasap:t=>{S.cfg.rush.asap=num(t.value,0)/100;save();render();pushCfg()},rtoday:t=>{S.cfg.rush.today=num(t.value,0)/100;save();render();pushCfg()}
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t||!auth&&t.dataset.a!=='x')return;const f=A[t.dataset.a];if(f)f(t.dataset)});
 document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.dataset.c)return;const f=C[t.dataset.c];if(f)f(t)});
-document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&t.dataset.i==='ph')ui.au.ph=t.value;
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.i==='ph'||t.dataset.i==='email'||t.dataset.i==='pw'))ui.au[t.dataset.i]=t.value;
 });
-document.addEventListener('submit',e=>{if(e.target.id!=='auf')return;e.preventDefault();
+document.addEventListener('submit',async e=>{if(e.target.id!=='auf')return;e.preventDefault();
+ if(LIVE){const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase(),pw=au.pw||'';
+  if(!/^\S+@\S+\.\S+$/.test(em)||pw.length<8){au.err='Enter your admin email and password.';render();return}
+  au.busy=true;au.err='';render();
+  try{const j=await sbAuth('token?grant_type=password',{email:em,password:pw});setSes(j);
+   const me=await api('/me');if(!me||me.role!=='admin'){SES=null;saveSes();au.busy=false;au.pw='';au.err='This account is not an admin.';render();return}
+   auth=true;au.busy=false;au.pw='';LOADED=false;render();await loadDash()}
+  catch(x){au.busy=false;au.err=/Invalid login/i.test(x.message)?'Wrong email or password.':x.message;render()}
+  return}
  const v=(ui.au.ph||'').trim();if(!/^\d{4}$/.test(v)){ui.au.err='Enter your 4 digit access code.';render();return}
  auth=true;try{localStorage.setItem(AUTH_KEY,'1')}catch(x){}log('Signed in to the admin console');render()});
+if(LIVE){setInterval(()=>{if(auth&&SES&&!document.hidden)loadDash(true)},15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&auth&&SES)loadDash(true)})}
 render();
+if(LIVE&&auth&&SES)loadDash();
 })();
 </script>
 </body>
