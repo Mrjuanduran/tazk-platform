@@ -696,6 +696,51 @@ def admin_overview(user=Depends(get_user)):
     }
 
 
+@app.get("/admin/dashboard")
+def admin_dashboard(user=Depends(get_user)):
+    """Everything the admin console shows, in one call."""
+    require_role(user, ["admin"])
+    cfg = get_config()
+    services = db.table("services").select("*").order("sort_order").execute().data or []
+    slug_of = {x["id"]: x for x in services}
+    reqs = db.table("service_requests").select("*").order("created_at", desc=True).limit(300).execute().data or []
+    assigns = {a["request_id"]: a["crew_user_id"] for a in (db.table("job_assignments").select("request_id,crew_user_id").execute().data or [])}
+    people = {p["id"]: p for p in (db.table("profiles").select("id,full_name,phone,role").execute().data or [])}
+    status = {x["user_id"]: x for x in (db.table("crew_status").select("*").execute().data or [])}
+    passes = db.table("season_passes").select("*").order("created_at", desc=True).execute().data or []
+    apps = db.table("crew_applications").select("*").eq("status", "new").order("created_at").execute().data or []
+    today = datetime.now(pr.CHI).date()
+    rev = {(today - timedelta(days=i)).isoformat(): 0.0 for i in range(6, -1, -1)}
+    done_by = {}
+    jobs = []
+    for r in reqs:
+        sv = slug_of.get(r["service_id"]) or {}
+        crew_id = assigns.get(r["id"])
+        if r["status"] == "completed":
+            d = (r.get("completed_at") or "")[:10]
+            if d in rev:
+                rev[d] += float(r["price"] or 0)
+            if crew_id:
+                done_by[crew_id] = done_by.get(crew_id, 0) + 1
+        o = r.get("options") or {}
+        jobs.append({
+            "id": r["id"], "status": r["status"], "svc": sv.get("slug"), "svc_name": sv.get("name") or sv.get("title") or sv.get("slug"),
+            "size": o.get("size"), "customer": (people.get(r["customer_id"]) or {}).get("full_name") or "Customer",
+            "zone": r.get("zone") or r.get("city") or "", "address": r.get("address") or "", "price": float(r["price"] or 0),
+            "level": r.get("level"), "when_mode": r.get("when_mode"), "pay_method": r.get("pay_method"), "pass_id": r.get("pass_id"),
+            "crew_id": crew_id, "created_at": r.get("created_at"), "completed_at": r.get("completed_at"),
+        })
+    crew = [{"id": p["id"], "name": p.get("full_name") or "Crew", "phone": p.get("phone"),
+             "online": bool(status.get(p["id"], {}).get("online")), "zone": status.get(p["id"], {}).get("zone"),
+             "cash_owed": float(status.get(p["id"], {}).get("cash_owed") or 0), "jobs_done": done_by.get(p["id"], 0)}
+            for p in people.values() if p.get("role") == "crew"]
+    passes_out = [{**x, "customer": (people.get(x["customer_id"]) or {}).get("full_name") or "Customer"} for x in passes]
+    customers = [{"id": p["id"], "name": p.get("full_name") or "Customer", "phone": p.get("phone")}
+                 for p in people.values() if p.get("role") == "customer"][:300]
+    return {"config": cfg, "storm": pr.storm_ctx(cfg), "services": services, "jobs": jobs, "crew": crew, "customers": customers,
+            "applications": apps, "passes": passes_out, "revenue_7d": [round(v, 2) for v in rev.values()]}
+
+
 # --------------------------------------------------
 # SCHEDULED JOB (Render Cron calls this every 30 minutes)
 # --------------------------------------------------
