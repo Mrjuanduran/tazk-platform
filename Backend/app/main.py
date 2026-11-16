@@ -526,43 +526,16 @@ def complete_visit(request_id: str, visit_no: int, body: VisitDone, user=Depends
         if not a.data:
             raise HTTPException(status_code=403, detail="Request not assigned to you")
     try:
-        req = db.table("service_requests").select("*").eq("id", request_id).limit(1).execute().data
-        if not req:
-            raise HTTPException(status_code=404, detail="Request not found")
-        req = req[0]
-        if req["status"] in ("completed", "cancelled"):
-            raise HTTPException(status_code=409, detail="This job is already closed")
-        visits = db.table("job_visits").select("*").eq("request_id", request_id).order("visit_no").execute().data
-        v = next((x for x in visits if x["visit_no"] == visit_no), None)
-        if not v:
-            raise HTTPException(status_code=404, detail="Visit not found")
-        if v["status"] == "done":
-            raise HTTPException(status_code=409, detail="Visit already done")
-        if any(x["status"] != "done" for x in visits if x["visit_no"] < visit_no):
-            raise HTTPException(status_code=409, detail="Finish the earlier visit first")
-        db.table("job_visits").update({"status": "done", "crew_user_id": user["id"], "photos": body.photos,
-                                       "completed_at": datetime.now(pr.CHI).isoformat()}).eq("id", v["id"]).execute()
-        done = sum(1 for x in visits if x["status"] == "done") + 1
-        upd = {"visits_done": done}
-        finished = done >= len(visits)
-        if finished:
-            upd.update(status="completed", completed_at=datetime.now(pr.CHI).isoformat())
-            if req["pay_method"] == "onsite" and req["pay_status"] == "unpaid":
-                upd["pay_status"] = "collected"
-                cs = db.table("crew_status").select("*").eq("user_id", user["id"]).limit(1).execute().data
-                owed = float(req["price"] or 0)
-                if cs:
-                    db.table("crew_status").update({"cash_owed": float(cs[0]["cash_owed"]) + owed}).eq("user_id", user["id"]).execute()
-                else:
-                    db.table("crew_status").insert({"user_id": user["id"], "cash_owed": owed}).execute()
-        else:
-            upd["status"] = "assigned"   # waits for the next visit
-        db.table("service_requests").update(upd).eq("id", request_id).execute()
-        return {"request_id": request_id, "visit_no": visit_no, "visits_done": done, "completed": finished}
-    except HTTPException:
-        raise
+        res = db.rpc("complete_service_visit", {"p_request_id": request_id, "p_visit_no": visit_no,
+                                                "p_user": user["id"], "p_photos": body.photos}).execute().data
     except Exception as e:
         fail("COMPLETE_VISIT_ERROR", e, "Could not complete the visit")
+    if not isinstance(res, dict) or not res.get("ok"):
+        reason = (res or {}).get("reason") if isinstance(res, dict) else None
+        msg = {"not_found": "Request not found", "no_visit": "Visit not found", "closed": "This job was cancelled",
+               "order": "Finish the earlier visit first"}.get(reason, "Could not complete the visit")
+        raise HTTPException(status_code=404 if reason in ("not_found", "no_visit") else 409, detail=msg)
+    return {"request_id": request_id, "visit_no": visit_no, "visits_done": res["visits_done"], "completed": res["completed"]}
 
 
 @app.post("/crew/shift")
