@@ -297,6 +297,8 @@ img.avatar{object-fit:cover;display:block}
 .lvl-t{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em}
 .inc{margin:8px 0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
 .rules{margin:4px 0 10px}.rules summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center}
+/* phones zoom into fields under 16px; keep them at 16px so the screen never jumps */
+input,select,textarea{font-size:16px!important}
 
 /* standalone reset */
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);-webkit-text-size-adjust:100%}
@@ -452,9 +454,11 @@ async function token(){
 async function api(path,opt){
  opt=opt||{};const t=await token();
  if(!t)throw Object.assign(new Error('Please sign in again.'),{code:401});
- let r;
- try{r=await fetch(API_URL+path,{method:opt.method||'GET',headers:Object.assign({'Authorization':'Bearer '+t},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined})}
- catch(e){throw Object.assign(new Error('Could not reach TAZK. Check your connection and try again.'),{code:0})}
+ let r;const safe=(opt.method||'GET')==='GET'||path==='/quote';  // safe to repeat: the server may be waking up
+ for(let n=0;;n++){
+  try{r=await fetch(API_URL+path,{method:opt.method||'GET',headers:Object.assign({'Authorization':'Bearer '+t},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined});break}
+  catch(e){if(safe&&n<3){await new Promise(z=>setTimeout(z,4000));continue}throw Object.assign(new Error('Could not reach TAZK. Check your connection and try again.'),{code:0})}
+ }
  let j=null;try{j=await r.json()}catch(e){}
  if(!r.ok){const m=j&&j.detail;throw Object.assign(new Error(typeof m==='string'?m:'Something went wrong. Try again.'),{code:r.status})}
  return j}
@@ -464,7 +468,7 @@ function applyTheme(){const r=document.documentElement,t=A.theme;
 applyTheme();
 
 const ui={role:'customer',tab:'home',screen:'home',draft:null,order:null,sim:true,pid:'p1',aiText:'',aiMsg:'',photos:{},delAsk:false,au:newAu(),splashDone:false,heroPlayed:false};
-function newDraft(){return {items:[],zone:A.city,otherCity:A.otherCity,address:A.address,when:'tomorrow',date:'',notes:'',photos:[],err:'',pay:A.pay}}
+function newDraft(){return {items:[],zone:A.city,otherCity:A.otherCity,address:A.address,when:'tomorrow',date:'',notes:'',pets:'',photos:[],err:'',pay:A.pay}}
 ui.draft=newDraft();
 
 /* ---------- Pricing ---------- */
@@ -555,6 +559,8 @@ const prog=j=>j.status==='enroute'?Math.min(.95,(Date.now()-j.t)/(j.etaMs||10000
 
 /* ---------- Views ---------- */
 const provOf=id=>S.providers.find(p=>p.id===id);
+const opOf=j=>LIVE?(j.operator?{name:j.operator.name,verified:!!j.operator.verified,live:true}:null):provOf(j.provider);
+const VCHK='<svg class="vchk" width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="Verified operator"><title>Verified operator</title><circle cx="12" cy="12" r="11" fill="#C8F23A" stroke="#0B0B0B" stroke-width="1.6"/><path d="M7 12.5l3.2 3.2L17 8.8" fill="none" stroke="#0B0B0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const initials=n=>n.split(/[\s.&]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
 const myJobs=()=>S.jobs.filter(j=>j.mine);
 function orders(){
@@ -677,7 +683,7 @@ function checkStormNotes(){
 function noteJob(j){
  if(!j.mine||j.noted===j.status)return false;
  j.noted=j.status;
- const s=SVC[j.svc].name,p=provOf(j.provider),who=p?p.name:'An operator';
+ const s=SVC[j.svc].name,p=opOf(j),who=p?p.name:'An operator';
  const M={offered:['Operator assigned',who+' is lined up for your '+s+'.'],nopro:["We're assigning your operator",'Our dispatcher is assigning someone by hand for your '+s+'. We will confirm soon.'],
   enroute:['On the way',who+' is heading to you for '+s+'.'],working:['Work started','Your '+s+' is in progress.'],done:['Job done','Your '+s+' is complete. Rate your experience in Activity.']}[j.status];
  return M?note('job-'+j.id+'-'+j.status,'job',M[0],M[1]):false;
@@ -700,9 +706,9 @@ function delayNote(j){
 function statusText(){
  const mine=myJobs(),open=mine.filter(j=>j.status!=='done');
  if(!open.length){const last=mine.slice().sort((a,b)=>b.created-a.created)[0];return last?'You have no active services. Your last one, '+SVC[last.svc].name+', is complete.':'You have no active services yet. Tap Home to book one.'}
- return 'Here is where things stand. '+open.map(j=>{const p=provOf(j.provider);
+ return 'Here is where things stand. '+open.map(j=>{const p=opOf(j);
   const eta=Math.max(1,Math.round(((j.dist||1)*4+3)*(1-prog(j))));
-  return SVC[j.svc].name+': '+STATUS[j.status].toLowerCase()+(p&&j.status!=='dispatching'&&j.status!=='offered'?' with '+p.name:'')+(j.status==='enroute'?', about '+eta+' min away':'')+'.'}).join(' ');
+  return SVC[j.svc].name+': '+STATUS[j.status].toLowerCase()+(p&&(p.live||(j.status!=='dispatching'&&j.status!=='offered'))?' with '+p.name:'')+(j.status==='enroute'&&!LIVE?', about '+eta+' min away':'')+'.'}).join(' ');
 }
 function stormText(){
  const s=storm();
@@ -1039,6 +1045,9 @@ function viewQuote(){
   ${d.items.some(i=>i.svc==='snow')?`<div class="row" style="gap:12px;align-items:flex-start;margin:6px 0"><span class="ico">${ic('snow')}</span><div><b>Snow removal: your next storm</b><div class="sm muted">${esc(nextStormText(d))}</div></div></div>`:''}
   ${d.items.some(i=>i.svc!=='snow')?`${d.items.some(i=>i.svc==='snow')?'<div class="lab" style="margin-top:6px">Other services</div>':''}<div class="chips">${[['asap','ASAP, +25%'],['today','Today, +10%'],['tomorrow','Tomorrow'],['date','Pick a day']].map(w=>`<button class="chip ${d.when===w[0]?'on':''}" aria-pressed="${d.when===w[0]}" data-a="when" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
   ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" value="${esc(d.date)}">`:''}`:''}
+  <div class="lab" style="margin-top:6px">Any pets at the property?</div>
+  <div class="chips" role="group" aria-label="Pets at the property">${[['none','No pets'],['dog','Dog'],['cat','Cat'],['both','Dog and cat'],['other','Other']].map(w=>`<button class="chip ${d.pets===w[0]?'on':''}" aria-pressed="${d.pets===w[0]}" data-a="pets" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
+  <div class="sm muted">Helps our crew stay safe and pick pet-friendly products.</div>
   <label class="sr" for="notes">Notes</label>
   <input type="text" id="notes" data-i="notes" placeholder="Notes for the crew (gate code, parking)" value="${esc(d.notes)}">
  </section>
@@ -1087,15 +1096,16 @@ function stepsFor(j){
 }
 
 function jobCard(j){
- const s=SVC[j.svc],p=provOf(j.provider);
+ const s=SVC[j.svc],p=opOf(j);
  const live=['enroute','working'].includes(j.status);
  const eta=Math.max(1,Math.round(((j.dist||1)*4+3)*(1-prog(j))));
  return `<section class="card">
   <div class="row between"><div class="row"><span class="ico">${ic(s.icon)}</span><div><b>${s.name}</b><div class="sm muted">${esc(j.sizeLabel)}${j.extras?' · '+esc(j.extras):''}</div></div></div><b class="num">${money(j.price)}</b></div>
   <div class="row between wrap"><span class="pill ${j.status==='done'?'ok':''}">${live||j.status==='dispatching'||j.status==='offered'?'<span class="dotlive"></span>':''}${STATUS[j.status]}</span>
-   ${j.status==='enroute'?`<b>Arriving in about ${eta} min</b>`:`<span class="sm muted">${esc(j.whenText)} · ${esc(j.zone)}</span>`}</div>
-  ${live?mapSvg(j):''}
-  ${p&&j.status!=='dispatching'&&j.status!=='offered'?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><b>${esc(p.name)}</b><div class="sm muted">${p.rating.toFixed(1)} rating · ${p.type==='staff'?'TAZK crew':'Partner pro'}</div></div></div>`:''}
+   ${j.status==='enroute'?(LIVE?'<b>On the way</b>':`<b>Arriving in about ${eta} min</b>`):`<span class="sm muted">${esc(j.whenText)} · ${esc(j.zone)}</span>`}</div>
+  ${live&&!LIVE?mapSvg(j):''}
+  ${p&&p.live?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><div class="row" style="gap:6px"><b>${esc(p.name)}</b>${p.verified?VCHK:''}</div><div class="sm muted">Your TAZK operator</div></div></div>`:''}
+  ${p&&!p.live&&j.status!=='dispatching'&&j.status!=='offered'?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><b>${esc(p.name)}</b><div class="sm muted">${p.rating.toFixed(1)} rating · ${p.type==='staff'?'TAZK crew':'Partner pro'}</div></div></div>`:''}
   ${j.why&&j.status!=='dispatching'?`<div class="sm muted">Why this operator: ${esc(j.why)}</div>`:''}
   ${j.status==='nopro'?`<div class="sm muted">No operator was free for this slot. A TAZK dispatcher is assigning one by hand and will confirm.</div>`:''}
   ${delayNote(j)}
@@ -1198,7 +1208,7 @@ const rtLoad=()=>{try{return JSON.parse(localStorage.getItem(RTKEY)||'{}')||{}}c
 function applyConfig(c,svcs){
  try{
   if(svcs){const on=new Set(svcs.map(x=>x.slug));SVC_OFF.length=0;Object.keys(SVC).forEach(k=>{if(!on.has(k))SVC_OFF.push(k)});
-   S.cfg={base:{}};svcs.forEach(x=>{SVID[x.slug]=x.id;SVSLUG[x.id]=x.slug;if(x.base_price!=null)S.cfg.base[x.slug]=+x.base_price})}
+   S.cfg={base:{}};svcs.forEach(x=>{SVID[x.slug]=x.id;SVSLUG[x.id]=x.slug;if(+x.base_price>0)S.cfg.base[x.slug]=+x.base_price})}
   if(c){PAY_ON_SITE=!!c.payOnSite;CARD_ON=!!c.cardEnabled;SNOW_WINDOW_HOURS=c.snowWindowHours;RUSH.asap=c.rush.asap;RUSH.today=c.rush.today;
    const sn=c.snow;SNOW_PRICING.on=sn.on;SNOW_PRICING.tiers=sn.tiers.map(t=>({max:t.max>=99?Infinity:t.max,label:t.label,mult:t.mult}));
    Object.keys(sn.levels).forEach(k=>{if(SNOW_PRICING.levels[k])SNOW_PRICING.levels[k].mult=sn.levels[k].mult});
@@ -1218,7 +1228,7 @@ function mapJob(r){
  const wm=r.when_mode;
  const whenT=svc==='snow'?'Next storm':wm==='asap'?'ASAP':wm==='today'?'Today':wm==='date'&&r.requested_at?fmtDate(String(r.requested_at).slice(0,10)):'Tomorrow';
  return {id:r.id,order:o.batch||r.id,svc,sizeLabel,extras,price:+r.price||0,zone:r.zone||r.city||'',address:r.address||'',whenText:whenT,
-  status:SRV_STATUS[r.status]||'dispatching',t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,created:Date.parse(r.created_at)||Date.now(),
+  status:SRV_STATUS[r.status]||'dispatching',t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,created:Date.parse(r.created_at)||Date.now(),
   doneAt:r.completed_at?Date.parse(r.completed_at):undefined,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
   storm:svc==='snow'&&st?{mult:st.active?st.mult:1,tier:st.active?st.tier:'No snow forecast',phase:st.phase,inches:st.inches,lvl:r.level||'standard'}:null}
 }
@@ -1252,7 +1262,7 @@ async function bootLive(){
 function reqBody(d,l,batch,pay){
  const it=l.it,svc=it.svc,add={};
  Object.keys(it.add||{}).forEach(k=>{const v=it.add[k];if(v)add[k]=typeof v==='number'?v:1});
- const opt={addons:add,batch};
+ const opt={addons:add,batch,pets:d.pets};
  if(svc!=='snow'&&SIZEKEY[svc]&&SIZEKEY[svc][it.size])opt.size=SIZEKEY[svc][it.size];
  const b={service_slug:svc,address:d.address.trim(),city:d.zone,state:'IL',zone:d.zone,options:opt,pay_method:pay,use_pass:svc==='snow'};
  if(d.notes&&d.notes.trim())b.notes=d.notes.trim();
@@ -1263,6 +1273,7 @@ async function bookLive(){
  const d=ui.draft;
  if(d.zone==='__other'){d.err='TAZK is not available in your area yet. It is coming soon.';render();return}
  if(!d.address.trim()){d.err='Add the street address so the operator can find you.';render();return}
+ if(!d.pets){d.err='Tell us if there are pets at the property. It keeps our crew safe.';render();return}
  if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
  if(ui.booking)return;
  ui.booking=true;d.err='';render();
@@ -1408,6 +1419,7 @@ lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
  auskip:()=>{ui.au=newAu();render();window.scrollTo(0,0)},
  signout:()=>{if(LIVE){SES=null;saveSes();S.jobs=[];}A.signedIn=false;saveA();ui.au=newAu();ui.tab='home';ui.screen='home';render();window.scrollTo(0,0)},
  alerts:()=>{ui.unreadIds=new Set(N.items.filter(n=>!n.read).map(n=>n.id));N.items.forEach(n=>{n.read=true});saveN();ui.screen='alerts';render();window.scrollTo(0,0)},
+ pets:a=>{ui.draft.pets=a.v;ui.draft.err='';render()},
  chat:()=>{ensureGreeting();ui.screen='chat';render();scrollChat(false)},
  enpush:()=>askPush(),
  ask:a=>sendChat(a.q,false),
