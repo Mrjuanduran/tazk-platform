@@ -4,7 +4,7 @@ import os
 import threading
 import traceback
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 import httpx
@@ -315,6 +315,10 @@ def me(user=Depends(get_user)):
     return user
 
 
+class MessageBody(BaseModel):
+    body: str = Field(min_length=1, max_length=500)
+
+
 class PushSub(BaseModel):
     endpoint: str = Field(min_length=10, max_length=1000)
     p256dh: str = Field(min_length=10, max_length=300)
@@ -560,13 +564,30 @@ def attach_operator(rows):
     return rows
 
 
+def attach_last_msg(rows):
+    """Each job carries who wrote last and when, so the apps can show an unread dot without opening every chat."""
+    ids = [r["id"] for r in rows]
+    if not ids:
+        return rows
+    try:
+        ms = db.table("job_messages").select("request_id,sender_role,created_at").in_("request_id", ids).order("created_at", desc=True).limit(600).execute().data or []
+        seen = {}
+        for m in ms:
+            seen.setdefault(m["request_id"], {"from": m["sender_role"], "at": m["created_at"]})
+        for r in rows:
+            r["last_msg"] = seen.get(r["id"])
+    except Exception as e:   # before sql/007 the table does not exist
+        print(f"TAZK_LASTMSG_ERROR: {type(e).__name__}: {e}", flush=True)
+    return rows
+
+
 @app.get("/requests")
 def list_requests(user=Depends(get_user)):
     role = user["role"]
     if role == "admin":
         return db.table("service_requests").select("*").order("created_at", desc=True).execute().data
     if role == "customer":
-        return attach_operator(db.table("service_requests").select("*").eq("customer_id", user["id"]).order("created_at", desc=True).execute().data or [])
+        return attach_last_msg(attach_operator(db.table("service_requests").select("*").eq("customer_id", user["id"]).order("created_at", desc=True).execute().data or []))
     if role == "crew":
         available = db.table("service_requests").select("*").in_("status", ["pending", "confirmed"]).order("created_at").execute()
         assignments = db.table("job_assignments").select("request_id").eq("crew_user_id", user["id"]).execute()
@@ -576,7 +597,7 @@ def list_requests(user=Depends(get_user)):
             mine = db.table("service_requests").select("*").in_("id", ids).order("created_at").execute().data or []
         by_id = {i["id"]: i for i in (available.data or [])}
         by_id.update({i["id"]: i for i in mine})
-        return sorted(by_id.values(), key=lambda i: i.get("created_at") or "")
+        return attach_last_msg(sorted(by_id.values(), key=lambda i: i.get("created_at") or ""))
     raise HTTPException(status_code=403, detail="Role not enabled")
 
 
@@ -602,6 +623,64 @@ def get_request(request_id: str, user=Depends(get_user)):
     if user["role"] == "customer":
         attach_operator([row])
     return row
+
+
+# --------------------------------------------------
+# JOB MESSAGES: customer <-> operator, only while the job is assigned, on the way or in progress
+# --------------------------------------------------
+
+CHAT_OPEN = ("assigned", "en_route", "in_progress")
+
+
+def chat_context(request_id, user):
+    r = db.table("service_requests").select("id,customer_id,status").eq("id", request_id).limit(1).execute().data
+    if not r:
+        raise HTTPException(status_code=404, detail="Request not found")
+    req = r[0]
+    a = db.table("job_assignments").select("crew_user_id").eq("request_id", request_id).limit(1).execute().data
+    crew_id = a[0]["crew_user_id"] if a else None
+    role = user["role"]
+    if role == "admin":
+        pass
+    elif role == "customer" and req["customer_id"] == user["id"]:
+        pass
+    elif role == "crew" and crew_id == user["id"]:
+        pass
+    else:
+        raise HTTPException(status_code=404, detail="Request not found")
+    return req, crew_id, bool(crew_id) and req["status"] in CHAT_OPEN
+
+
+@app.get("/requests/{request_id}/messages")
+def list_messages(request_id: str, user=Depends(get_user)):
+    req, crew_id, is_open = chat_context(request_id, user)
+    rows = db.table("job_messages").select("id,sender_id,sender_role,body,created_at").eq("request_id", request_id).order("created_at").limit(300).execute().data or []
+    me = user["role"]
+    return {"open": is_open and me != "admin", "messages": [
+        {"id": m["id"], "from": m["sender_role"], "mine": m["sender_id"] == user["id"], "body": m["body"], "at": m["created_at"]} for m in rows]}
+
+
+@app.post("/requests/{request_id}/messages")
+def send_message(request_id: str, body: MessageBody, user=Depends(get_user)):
+    require_role(user, ["customer", "crew"])
+    req, crew_id, is_open = chat_context(request_id, user)
+    if not is_open:
+        raise HTTPException(status_code=409, detail="Messages are open from when an operator accepts until the job is done")
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Write a message first")
+    since = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
+    recent = db.table("job_messages").select("id", count="exact").eq("sender_id", user["id"]).gte("created_at", since).execute().count or 0
+    if recent >= 20:
+        raise HTTPException(status_code=429, detail="Too many messages. Wait a moment.")
+    try:
+        row = db.table("job_messages").insert({"request_id": request_id, "sender_id": user["id"], "sender_role": user["role"], "body": text}).execute().data[0]
+    except Exception as e:
+        fail("SEND_MESSAGE_ERROR", e, "Could not send the message")
+    to = crew_id if user["role"] == "customer" else req["customer_id"]
+    who = "Customer" if user["role"] == "customer" else short_name(user.get("full_name"))
+    push("Message from " + who, text[:120], user_ids=[to], tag="msg-" + request_id)
+    return {"id": row["id"], "at": row["created_at"]}
 
 
 # --------------------------------------------------
