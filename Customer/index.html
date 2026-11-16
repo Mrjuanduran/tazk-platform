@@ -299,6 +299,14 @@ img.avatar{object-fit:cover;display:block}
 .rules{margin:4px 0 10px}.rules summary{font-weight:700;cursor:pointer;min-height:44px;display:flex;align-items:center}
 /* phones zoom into fields under 16px; keep them at 16px so the screen never jumps */
 input,select,textarea{font-size:16px!important}
+/* in-app messages */
+.chatlist{display:flex;flex-direction:column;gap:8px;min-height:40vh;max-height:56vh;overflow:auto;padding:4px 2px}
+.bub{max-width:82%;padding:8px 12px;border-radius:16px;background:rgba(127,127,127,.18);align-self:flex-start;overflow-wrap:anywhere}
+.bub.me{align-self:flex-end;background:#C8F23A;color:#0B0B0B}
+.bub .sm{opacity:.65;margin-top:2px}
+.chatform{display:flex;gap:8px;align-items:center}
+.chatform input{flex:1;min-width:0}
+.cdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#E5484D;margin-left:6px;vertical-align:middle}
 
 /* standalone reset */
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);-webkit-text-size-adjust:100%}
@@ -492,7 +500,7 @@ document.addEventListener('click',()=>{try{AUC=AUC||new (window.AudioContext||wi
 let flashT=null;const TTL0=document.title;
 function flashTitle(t){if(!document.hidden||flashT)return;let on=false;flashT=setInterval(()=>{on=!on;document.title=on?t:TTL0},1100)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&flashT){clearInterval(flashT);flashT=null;document.title=TTL0}});
-try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'&&LIVE&&SES)refreshJobs(false)})}catch(e){}
+try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'&&LIVE&&SES){refreshJobs(false);if(window.__chatPoll)window.__chatPoll()}})}catch(e){}
 function applyTheme(){const r=document.documentElement,t=A.theme;
  if(t==='system'){if(r.dataset.tazkSet){r.removeAttribute('data-theme');delete r.dataset.tazkSet}}
  else{r.setAttribute('data-theme',t);r.dataset.tazkSet='1'}}
@@ -1139,6 +1147,7 @@ function jobCard(j){
   ${live&&!LIVE?mapSvg(j):''}
   ${p&&p.live?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><div class="row" style="gap:6px"><b>${esc(p.name)}</b>${p.verified?VCHK:''}</div><div class="sm muted">Your TAZK operator</div></div></div>`:''}
   ${p&&!p.live&&j.status!=='dispatching'&&j.status!=='offered'?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><b>${esc(p.name)}</b><div class="sm muted">${p.rating.toFixed(1)} rating · ${p.type==='staff'?'TAZK crew':'Partner pro'}</div></div></div>`:''}
+  ${LIVE&&p&&p.live&&['offered','enroute','working'].includes(j.status)?`<button class="btn ${chatUnread(j,'crew')?'lime':'ghost'}" data-a="jchat" data-j="${j.id}">Message ${esc(p.name.split(' ')[0])}${chatUnread(j,'crew')?'<span class="cdot"></span>':''}</button>`:''}
   ${j.why&&j.status!=='dispatching'?`<div class="sm muted">Why this operator: ${esc(j.why)}</div>`:''}
   ${j.status==='nopro'?`<div class="sm muted">No operator was free for this slot. A TAZK dispatcher is assigning one by hand and will confirm.</div>`:''}
   ${delayNote(j)}
@@ -1150,6 +1159,39 @@ function jobCard(j){
  </section>`;
 }
 
+
+/* ---------- Messages: customer and operator, open only while the job is active ---------- */
+const CHATSEEN_KEY='tazk-chat-seen-v1';let CHATSEEN={};try{CHATSEEN=JSON.parse(localStorage.getItem(CHATSEEN_KEY)||'{}')}catch(e){}
+function markSeen(id,ts){CHATSEEN[id]=ts;try{localStorage.setItem(CHATSEEN_KEY,JSON.stringify(CHATSEEN))}catch(e){}}
+const chatUnread=(j,peer)=>!!(j.lastMsg&&j.lastMsg.from===peer&&Date.parse(j.lastMsg.at)>(CHATSEEN[j.id]||0));
+function chatHtml(c){
+ if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi, or share a gate code or parking tip.</div>';
+ return c.msgs.map(m=>`<div class="bub ${m.mine?'me':''}"><div>${esc(m.body)}</div><div class="sm">${new Date(m.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+function viewChat(name,sub){
+ const c=ui.chat;
+ return `<div class="row"><button class="x" data-a="jchatback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2><div class="sm muted">${esc(sub)}</div></div></div>
+ <div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
+ ${c.open?`<form id="chatform" class="chatform"><label class="sr" for="chatin" style="position:absolute;left:-9999px">Message</label><input id="chatin" type="text" maxlength="500" placeholder="Write a message" autocomplete="off" enterkeyhint="send" value="${esc(c.text||'')}"><button class="btn lime" type="submit" style="width:auto;padding:0 18px">Send</button></form><div class="sm muted">Open until the job is done. Phone numbers are never shared.</div>`
+ :`<div class="card line sm muted">This chat is closed. Messages are open from when an operator accepts until the job is done.</div>`}`}
+function paintChat(){const l=document.getElementById('chatlist');if(!l||!ui.chat)return;const near=l.scrollHeight-l.scrollTop-l.clientHeight<90;l.innerHTML=chatHtml(ui.chat);if(near)l.scrollTop=l.scrollHeight}
+async function loadChat(quiet){
+ const c=ui.chat;if(!c)return;
+ try{const r=await api('/requests/'+c.id+'/messages');if(ui.chat!==c)return;const was=c.open,n=c.msgs.length;c.msgs=r.messages;c.open=r.open;
+  if(r.messages.length)markSeen(c.id,Date.parse(r.messages[r.messages.length-1].at));
+  if(was!==c.open)render();else if(n!==c.msgs.length||!quiet)paintChat();
+  const l=document.getElementById('chatlist');if(l&&n===0)l.scrollTop=l.scrollHeight}
+ catch(e){if(!quiet)toast(e.message)}}
+window.__chatPoll=()=>{if(ui.chat)loadChat(true)};
+setInterval(()=>{if(ui.chat&&!document.hidden)loadChat(true)},4000);
+function openChat(id){ui.chat={id,msgs:[],open:true,text:'',busy:false};render();window.scrollTo(0,0);loadChat(false)}
+function closeChat(){ui.chat=null;render();refreshJobs(false)}
+async function sendChat(){
+ const c=ui.chat;if(!c||c.busy)return;const t=(c.text||'').trim();if(!t)return;c.busy=true;
+ try{await api('/requests/'+c.id+'/messages',{method:'POST',body:{body:t}});c.text='';const i=document.getElementById('chatin');if(i){i.value='';i.focus()}await loadChat(true);const l=document.getElementById('chatlist');if(l)l.scrollTop=l.scrollHeight}
+ catch(e){toast(e.code===409?'This chat is closed because the job is done.':e.message);await loadChat(true)}
+ c.busy=false}
+document.addEventListener('input',e=>{if(e.target.id==='chatin'&&ui.chat)ui.chat.text=e.target.value});
+document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();sendChat()}});
 function pushCard(){
  if(PUSH==='off'&&pushOK())return `<section class="card line"><b>Get alerts for this order</b><div class="sm muted">We will tell you when your operator is assigned, on the way and done, even if the app is closed.</div><button class="btn lime sm2" data-a="enpush">Turn on alerts</button></section>`;
  if(PUSH==='ios-install')return `<section class="card line"><b>Get alerts on iPhone</b><div class="sm muted">Tap Share, then Add to Home Screen, and open TAZK from your Home Screen. Then turn on alerts in Account.</div></section>`;
@@ -1194,6 +1236,7 @@ function render(){
  let view='';
  if(ui.screen==='quote'&&ui.draft.items.length)view=viewQuote();
  else if(ui.screen==='track')view=viewTrack();
+ else if(ui.screen==='chat'&&ui.chat){const jj=S.jobs.find(x=>x.id===ui.chat.id),pp=jj&&opOf(jj);view=viewChat(pp?pp.name:'Your operator',jj?SVC[jj.svc].name:'')}
  else if(ui.screen==='alerts')view=viewAlerts();
  else if(ui.screen==='chat')view=viewChat();
  else if(ui.tab==='activity')view=viewActivity();
@@ -1266,7 +1309,7 @@ function mapJob(r){
  const wm=r.when_mode;
  const whenT=svc==='snow'?'Next storm':wm==='asap'?'ASAP':wm==='today'?'Today':wm==='date'&&r.requested_at?fmtDate(String(r.requested_at).slice(0,10)):'Tomorrow';
  return {id:r.id,order:o.batch||r.id,svc,sizeLabel,extras,price:+r.price||0,zone:r.zone||r.city||'',address:r.address||'',whenText:whenT,
-  status:SRV_STATUS[r.status]||'dispatching',t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,created:Date.parse(r.created_at)||Date.now(),
+  status:SRV_STATUS[r.status]||'dispatching',t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,lastMsg:r.last_msg||null,created:Date.parse(r.created_at)||Date.now(),
   doneAt:r.completed_at?Date.parse(r.completed_at):undefined,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
   storm:svc==='snow'&&st?{mult:st.active?st.mult:1,tier:st.active?st.tier:'No snow forecast',phase:st.phase,inches:st.inches,lvl:r.level||'standard'}:null}
 }
@@ -1403,6 +1446,8 @@ const H={
  tab:a=>{ui.tab=a.t;ui.screen='home';render();window.scrollTo(0,0)},
  tabact:()=>{ui.tab='activity';ui.screen='home';render()},
  home:()=>{ui.screen='home';ui.tab='home';render();window.scrollTo(0,0)},
+ jchat:a=>{ui.screen='chat';openChat(a.j)},
+ jchatback:()=>{ui.screen='track';closeChat()},
  addsvc:a=>addItem(a.s),
  ex:a=>{ui.aiText=a.t;render()},
  ai:()=>{
