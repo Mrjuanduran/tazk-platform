@@ -315,6 +315,21 @@ def me(user=Depends(get_user)):
     return user
 
 
+class WaitlistBody(BaseModel):
+    kind: str = Field(max_length=10)
+    service_slug: Optional[str] = Field(default=None, max_length=40)
+    plan: Optional[str] = Field(default=None, max_length=20)
+    zone: Optional[str] = Field(default=None, max_length=60)
+    address: Optional[str] = Field(default=None, max_length=200)
+    level: Optional[str] = Field(default=None, max_length=20)
+    note: Optional[str] = Field(default=None, max_length=300)
+    options: dict = Field(default_factory=dict)
+
+
+class WaitlistPatch(BaseModel):
+    status: str = Field(max_length=12)
+
+
 class MessageBody(BaseModel):
     body: str = Field(min_length=1, max_length=500)
 
@@ -454,11 +469,77 @@ def build_quote(user, body_slug, base, level, when_mode, options, use_pass):
     return q, ctx, pass_row
 
 
+OPEN_STATUSES = ["pending", "confirmed", "assigned", "en_route", "in_progress"]
+
+
+def capacity_state(cfg=None):
+    """How many jobs are open versus the limit. The limit only applies when the admin turns it on."""
+    cfg = cfg or get_config()
+    cap = cfg.get("capacity", {})
+    out = {"enabled": bool(cap.get("enabled")), "snow": {"open": 0, "limit": int(cap.get("snow", 25)), "full": False},
+           "other": {"open": 0, "limit": int(cap.get("other", 8)), "full": False}}
+    try:
+        svc = {x["id"]: x["slug"] for x in (db.table("services").select("id,slug").execute().data or [])}
+        for r in (db.table("service_requests").select("service_id").in_("status", OPEN_STATUSES).execute().data or []):
+            out["snow" if svc.get(r["service_id"]) == "snow" else "other"]["open"] += 1
+    except Exception as e:
+        print(f"TAZK_CAPACITY_ERROR: {type(e).__name__}: {e}", flush=True)
+    if out["enabled"]:
+        for k in ("snow", "other"):
+            out[k]["full"] = out[k]["open"] >= out[k]["limit"]
+    return out
+
+
+def is_full(slug):
+    cs = capacity_state()
+    return bool(cs["enabled"] and cs["snow" if slug == "snow" else "other"]["full"])
+
+
 @app.post("/quote")
 def quote_route(body: QuoteBody, user=Depends(get_user)):
     svc = load_service(slug=body.service_slug)
     q, ctx, p = build_quote(user, body.service_slug, svc["base_price"] or 0, body.level, body.when_mode, body.options, body.use_pass)
-    return {"quote": q, "storm": ctx, "pass_applied": bool(p)}
+    return {"quote": q, "storm": ctx, "pass_applied": bool(p), "capacity_full": is_full(body.service_slug)}
+
+
+@app.get("/capacity")
+def capacity(user=Depends(get_user)):
+    cfg = get_config()
+    cs = capacity_state(cfg)
+    mine = []
+    try:
+        mine = db.table("waitlist").select("kind,service_slug,plan").eq("user_id", user["id"]).eq("status", "waiting").execute().data or []
+    except Exception as e:   # before sql/008 the table does not exist
+        print(f"TAZK_WAITLIST_READ_ERROR: {type(e).__name__}: {e}", flush=True)
+    return {"enabled": cs["enabled"], "snow": {"full": cs["snow"]["full"]}, "other": {"full": cs["other"]["full"]},
+            "pass_sold_out": bool(cfg["pass"].get("soldOut")), "my_waitlist": mine}
+
+
+@app.post("/waitlist", status_code=201)
+def join_waitlist(body: WaitlistBody, user=Depends(get_user)):
+    require_role(user, ["customer"])
+    if body.kind == "service":
+        if not body.service_slug:
+            raise HTTPException(status_code=400, detail="Pick a service")
+        key = ("service_slug", body.service_slug)
+        what = body.service_slug
+    elif body.kind == "pass":
+        if not body.plan:
+            raise HTTPException(status_code=400, detail="Pick a plan")
+        key = ("plan", body.plan)
+        what = {"snow": "Snow Season Pass", "season": "Snow Season Pass", "vip": "VIP All-Access Pass"}.get(body.plan, "Plan: " + body.plan)
+    else:
+        raise HTTPException(status_code=400, detail="Invalid waitlist type")
+    try:
+        have = db.table("waitlist").select("id").eq("user_id", user["id"]).eq("kind", body.kind).eq(key[0], key[1]).eq("status", "waiting").limit(1).execute().data
+        if have:
+            return {"status": "already"}
+        db.table("waitlist").insert({"user_id": user["id"], "kind": body.kind, "service_slug": body.service_slug, "plan": body.plan,
+                                     "zone": body.zone, "address": body.address, "level": body.level, "options": body.options or {}, "note": body.note}).execute()
+    except Exception as e:
+        fail("WAITLIST_ERROR", e, "Could not join the waitlist")
+    push("New waitlist entry", f"{user.get('full_name') or 'A customer'} joined the waitlist: {what}", role="admin", tag="waitlist")
+    return {"status": "joined"}
 
 
 # --------------------------------------------------
@@ -485,6 +566,12 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
     if body.pay_method not in ("onsite", "card"):
         raise HTTPException(status_code=400, detail="Invalid payment method")
     cfg = get_config()
+    slug_for_cap = body.service_slug
+    if not slug_for_cap and body.service_id:
+        s0 = db.table("services").select("slug").eq("id", body.service_id).limit(1).execute().data
+        slug_for_cap = s0[0]["slug"] if s0 else None
+    if slug_for_cap and is_full(slug_for_cap):
+        raise HTTPException(status_code=409, detail="CAPACITY_FULL")
     if body.pay_method == "onsite" and not cfg["payOnSite"]:
         raise HTTPException(status_code=400, detail="Pay on site is not available right now")
     if body.pay_method == "card" and not cfg.get("cardEnabled"):
@@ -824,9 +911,15 @@ def apply_to_crew(body: ApplicationBody, request: Request):
 @app.put("/admin/config")
 def save_config(body: ConfigBody, user=Depends(get_user)):
     require_role(user, ["admin"])
-    merged = pr.deep_merge(pr.DEFAULT_CONFIG, body.config)
+    try:
+        cur = db.table("app_config").select("value").eq("key", "config").limit(1).execute().data
+        stored = cur[0]["value"] if cur else {}
+    except Exception:
+        stored = {}
+    new_store = pr.deep_merge(stored, body.config)   # keep earlier admin changes, only overwrite what was sent
+    merged = pr.deep_merge(pr.DEFAULT_CONFIG, new_store)
     validate_config(merged)
-    db.table("app_config").upsert({"key": "config", "value": body.config, "updated_at": datetime.now(pr.CHI).isoformat(), "updated_by": user["id"]}, on_conflict="key").execute()
+    db.table("app_config").upsert({"key": "config", "value": new_store, "updated_at": datetime.now(pr.CHI).isoformat(), "updated_by": user["id"]}, on_conflict="key").execute()
     get_config(force=True)
     return get_config()
 
@@ -856,6 +949,19 @@ def admin_crew(user=Depends(get_user)):
     status = {s["user_id"]: s for s in (db.table("crew_status").select("*").execute().data or [])}
     return [{**p, "online": status.get(p["id"], {}).get("online", False), "zone": status.get(p["id"], {}).get("zone"),
              "cash_owed": float(status.get(p["id"], {}).get("cash_owed", 0))} for p in people]
+
+
+@app.patch("/admin/waitlist/{wid}")
+def patch_waitlist(wid: str, body: WaitlistPatch, user=Depends(get_user)):
+    require_role(user, ["admin"])
+    if body.status not in ("notified", "removed"):
+        raise HTTPException(status_code=400, detail="Invalid status")
+    r = db.table("waitlist").update({"status": body.status}).eq("id", wid).execute().data
+    if not r:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    if body.status == "notified":
+        push("A spot opened", "A spot is open now. Open TAZK to book. It is first come, first served.", user_ids=[r[0]["user_id"]], tag="waitlist-open")
+    return {"status": body.status}
 
 
 @app.post("/admin/crew/{crew_id}/verify")
@@ -955,6 +1061,7 @@ def admin_dashboard(user=Depends(get_user)):
     cfg = get_config()
     services = db.table("services").select("*").order("sort_order").execute().data or []
     slug_of = {x["id"]: x for x in services}
+    slug_of_slug = {x["slug"]: x.get("name") for x in services if x.get("slug")}
     reqs = db.table("service_requests").select("*").order("created_at", desc=True).limit(300).execute().data or []
     assigns = {a["request_id"]: a["crew_user_id"] for a in (db.table("job_assignments").select("request_id,crew_user_id").execute().data or [])}
     try:
@@ -993,7 +1100,18 @@ def admin_dashboard(user=Depends(get_user)):
     passes_out = [{**x, "customer": (people.get(x["customer_id"]) or {}).get("full_name") or "Customer"} for x in passes]
     customers = [{"id": p["id"], "name": p.get("full_name") or "Customer", "phone": p.get("phone")}
                  for p in people.values() if p.get("role") == "customer"][:300]
+    wl = []
+    try:
+        for w in (db.table("waitlist").select("*").in_("status", ["waiting", "notified"]).order("created_at").limit(200).execute().data or []):
+            who = people.get(w["user_id"]) or {}
+            what = (slug_of_slug.get(w.get("service_slug")) or w.get("service_slug") or "Service") if w["kind"] == "service" else \
+                   {"snow": "Snow Season Pass", "season": "Snow Season Pass", "vip": "VIP All-Access Pass"}.get(w.get("plan"), "Pass")
+            wl.append({"id": w["id"], "customer": who.get("full_name") or "Customer", "phone": who.get("phone"), "kind": w["kind"], "what": what,
+                       "zone": w.get("zone") or "", "status": w["status"], "created_at": w["created_at"]})
+    except Exception as e:   # before sql/008 the table does not exist
+        print(f"TAZK_WAITLIST_ADMIN_ERROR: {type(e).__name__}: {e}", flush=True)
     return {"config": cfg, "storm": pr.storm_ctx(cfg), "services": services, "jobs": jobs, "crew": crew, "customers": customers,
+            "waitlist": wl, "capacity": capacity_state(cfg),
             "applications": apps, "passes": passes_out, "revenue_7d": [round(v, 2) for v in rev.values()]}
 
 

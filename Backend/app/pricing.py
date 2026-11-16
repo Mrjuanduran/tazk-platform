@@ -35,7 +35,10 @@ DEFAULT_CONFIG = {
         "season": {"price": 349, "storms": 12, "level": "standard", "extrasOff": 0.2},
         "vip": {"price": 899, "storms": 14, "level": "vip", "extrasOff": 1.0},
         "pilotSlots": 10, "costPerVisit": 28,
+        "soldOut": True,   # passes show as sold out with a waitlist until the numbers are proven
     },
+    # While TAZK runs with its own crew: when this many jobs are open, new requests join a waitlist (no guarantee).
+    "capacity": {"enabled": False, "snow": 25, "other": 8},
     "catalog": {  # sizes and add-ons per service. The base price comes from services.base_price.
         "cleaning": {"sizes": {"studio": 1, "1bed": 1.3, "2bed": 1.7, "3bed": 2.2},
                      "addons": {"fridge": 35, "windows": 40, "carpet": 60}},
