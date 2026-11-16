@@ -185,6 +185,14 @@ input:focus,select:focus{border-color:var(--ink);outline:none}
 @media (prefers-reduced-motion:reduce){.inst-sh,.ph-sheet,.ph-home,.ph-tap,.inst-st li{transition:none;animation:none}.inst-sh[data-step] .ph-tap,.inst-sh[data-step="3"] .ph-home .me{animation:none}}
 /* phones zoom into fields under 16px; keep them at 16px so the screen never jumps */
 input,select,textarea{font-size:16px!important}
+/* in-app messages */
+.chatlist{display:flex;flex-direction:column;gap:8px;min-height:40vh;max-height:56vh;overflow:auto;padding:4px 2px}
+.bub{max-width:82%;padding:8px 12px;border-radius:16px;background:rgba(127,127,127,.18);align-self:flex-start;overflow-wrap:anywhere}
+.bub.me{align-self:flex-end;background:#C8F23A;color:#0B0B0B}
+.bub .sm{opacity:.65;margin-top:2px}
+.chatform{display:flex;gap:8px;align-items:center}
+.chatform input{flex:1;min-width:0}
+.cdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#E5484D;margin-left:6px;vertical-align:middle}
 
 /* standalone reset */
 :root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);-webkit-text-size-adjust:100%}
@@ -325,7 +333,41 @@ function mapSvg(a){
   <circle cx="${x}" cy="${y}" r="13" fill="var(--lime)" stroke="var(--bg)" stroke-width="3"/></svg>`;
 }
 
+
+/* ---------- Messages: customer and operator, open only while the job is active ---------- */
+const CHATSEEN_KEY='tazk-chat-seen-v1';let CHATSEEN={};try{CHATSEEN=JSON.parse(localStorage.getItem(CHATSEEN_KEY)||'{}')}catch(e){}
+function markSeen(id,ts){CHATSEEN[id]=ts;try{localStorage.setItem(CHATSEEN_KEY,JSON.stringify(CHATSEEN))}catch(e){}}
+const chatUnread=(j,peer)=>!!(j.lastMsg&&j.lastMsg.from===peer&&Date.parse(j.lastMsg.at)>(CHATSEEN[j.id]||0));
+function chatHtml(c){
+ if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi, or share a gate code or parking tip.</div>';
+ return c.msgs.map(m=>`<div class="bub ${m.mine?'me':''}"><div>${esc(m.body)}</div><div class="sm">${new Date(m.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+function viewChat(name,sub){
+ const c=ui.chat;
+ return `<div class="row"><button class="x" data-a="jchatback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2><div class="sm muted">${esc(sub)}</div></div></div>
+ <div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
+ ${c.open?`<form id="chatform" class="chatform"><label class="sr" for="chatin" style="position:absolute;left:-9999px">Message</label><input id="chatin" type="text" maxlength="500" placeholder="Write a message" autocomplete="off" enterkeyhint="send" value="${esc(c.text||'')}"><button class="btn lime" type="submit" style="width:auto;padding:0 18px">Send</button></form><div class="sm muted">Open until the job is done. Phone numbers are never shared.</div>`
+ :`<div class="card line sm muted">This chat is closed. Messages are open from when an operator accepts until the job is done.</div>`}`}
+function paintChat(){const l=document.getElementById('chatlist');if(!l||!ui.chat)return;const near=l.scrollHeight-l.scrollTop-l.clientHeight<90;l.innerHTML=chatHtml(ui.chat);if(near)l.scrollTop=l.scrollHeight}
+async function loadChat(quiet){
+ const c=ui.chat;if(!c)return;
+ try{const r=await api('/requests/'+c.id+'/messages');if(ui.chat!==c)return;const was=c.open,n=c.msgs.length;c.msgs=r.messages;c.open=r.open;
+  if(r.messages.length)markSeen(c.id,Date.parse(r.messages[r.messages.length-1].at));
+  if(was!==c.open)render();else if(n!==c.msgs.length||!quiet)paintChat();
+  const l=document.getElementById('chatlist');if(l&&n===0)l.scrollTop=l.scrollHeight}
+ catch(e){if(!quiet)toast(e.message)}}
+window.__chatPoll=()=>{if(ui.chat)loadChat(true)};
+setInterval(()=>{if(ui.chat&&!document.hidden)loadChat(true)},4000);
+function openChat(id){ui.chat={id,msgs:[],open:true,text:'',busy:false};render();window.scrollTo(0,0);loadChat(false)}
+function closeChat(){ui.chat=null;render();refreshJobs(false)}
+async function sendChat(){
+ const c=ui.chat;if(!c||c.busy)return;const t=(c.text||'').trim();if(!t)return;c.busy=true;
+ try{await api('/requests/'+c.id+'/messages',{method:'POST',body:{body:t}});c.text='';const i=document.getElementById('chatin');if(i){i.value='';i.focus()}await loadChat(true);const l=document.getElementById('chatlist');if(l)l.scrollTop=l.scrollHeight}
+ catch(e){toast(e.code===409?'This chat is closed because the job is done.':e.message);await loadChat(true)}
+ c.busy=false}
+document.addEventListener('input',e=>{if(e.target.id==='chatin'&&ui.chat)ui.chat.text=e.target.value});
+document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();sendChat()}});
 const CLAIMED=new Set();
+const chatBtn=a=>`<button class="btn ${chatUnread(a,'customer')?'':'ghost'}" data-a="jchat" data-j="${a.id}">Message customer${chatUnread(a,'customer')?'<span class="cdot"></span>':''}</button>`;
 function pushCard(){
  if(PUSH==='off'&&pushOK())return `<section class="card ring"><b>Turn on job alerts</b><div class="sm muted">Get a sound and an alert the moment a job comes in, even with your phone locked.</div><button class="btn" data-a="enpush">Turn on alerts</button></section>`;
  if(PUSH==='ios-install')return `<section class="card ring"><b>Get job alerts on iPhone</b><div class="sm muted">Tap Share, then Add to Home Screen, and open TAZK Crew from your Home Screen. Then turn on alerts.</div></section>`;
@@ -384,6 +426,7 @@ function assignCard(a,i){
   ${payBan(a)}
   <div class="row between"><span class="muted">${a.visits>1?'Your pay for this visit':'Your pay'}</span><b class="num" style="font-size:22px">${money(payout(jp(a)))}</b></div>
   ${LIVE?addrHtml(a):'<div class="sm muted">Assigned by dispatch. The full address opens when you start your route.</div>'}
+  ${LIVE?chatBtn(a):''}
   <div class="row"><button class="btn ghost" data-a="cant" data-i="${i}">Can't make it</button>${next?`<button class="btn" data-a="start" data-i="${i}">Start route</button>`:''}</div>
   ${next?'':'<div class="sm muted">Starts after your previous job.</div>'}</section>`;
 }
@@ -408,9 +451,9 @@ function viewActive(){
  if(a.stage==='enroute'){
   const left=Math.max(1,Math.round((a.mins/10)*(1-Math.min(.95,(Date.now()-a.st)/a.etaMs))+1));
   return `<section class="card">${head}<span class="pill" style="align-self:flex-start"><span class="dotlive"></span>On the way · about ${left} min</span>${mapSvg(a)}${payBan(a)}
-   <div class="muted sm">The customer sees you coming. Tap below when you are at the door.</div><button class="btn" data-a="arrive">I have arrived</button></section>`}
+   <div class="muted sm">The customer sees you coming. Tap below when you are at the door.</div>${LIVE?chatBtn(a):''}<button class="btn" data-a="arrive">I have arrived</button></section>`}
  const all=ch.every((_,i)=>a.checks[i]),ready=all&&a.photos.length>0;
- return `<section class="card">${head}<span class="pill" style="align-self:flex-start">Working</span>${payBan(a)}
+ return `<section class="card">${head}<span class="pill" style="align-self:flex-start">Working</span>${payBan(a)}${LIVE?chatBtn(a):''}
   <div class="lab">Checklist</div>
   ${ch.map((c,i)=>`<button class="check ${a.checks[i]?'on':''}" data-a="chk" data-i="${i}" aria-pressed="${!!a.checks[i]}"><i>${a.checks[i]?ic('check',14,3.4):''}</i>${esc(c)}</button>`).join('')}
   <div class="lab">Proof photo</div><input id="proof" type="file" accept="image/*" capture="environment" multiple hidden>
@@ -456,7 +499,7 @@ function viewProfile(){
 
 function render(){
  if(!P.signedIn){$('#app').innerHTML=viewAuth();return}
- const v=ui.tab==='jobs'?viewJobs():ui.tab==='earn'?viewEarnings():viewProfile();
+ const v=ui.chat?viewChat('Customer',(()=>{const jj=[...ui.queue,ui.active].find(x=>x&&x.id===ui.chat.id);return jj?jj.t:''})()):ui.tab==='jobs'?viewJobs():ui.tab==='earn'?viewEarnings():viewProfile();
  $('#app').innerHTML=`<header class="top"><div class="top-in"><div class="brand">TAZK<b class="bang">!</b></div></div></header>
  <main>${v}</main>
  <nav class="bar" aria-label="Main"><div class="tabs">${[['jobs','Jobs','jobs'],['earn','Earnings','wallet'],['me','Profile','user']].map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]?'aria-current="page"':''}>${ic(t[2],24)}${t[1]}</button>`).join('')}</div></nav>`;
@@ -687,7 +730,7 @@ document.addEventListener('click',()=>{try{AUC=AUC||new (window.AudioContext||wi
 let flashT=null;const TTL0=document.title;
 function flashTitle(t){if(!document.hidden||flashT)return;let on=false;flashT=setInterval(()=>{on=!on;document.title=on?t:TTL0},1100)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&flashT){clearInterval(flashT);flashT=null;document.title=TTL0}});
-try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'&&LIVE&&SES)refreshJobs(false)})}catch(e){}
+try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'&&LIVE&&SES){refreshJobs(false);if(window.__chatPoll)window.__chatPoll()}})}catch(e){}
 
 const SIZELBL={studio:'Studio','1bed':'1 bedroom','2bed':'2 bedrooms','3bed':'3+ bedrooms',item:'1 large item',few:'A few items',garage:'Garage or basement',truck:'Full truckload','1h':'1 hour','2h':'2 hours',half:'Half day'};
 const MINS={cleaning:150,turnover:180,junk:60,handyman:60,battery:30};
@@ -707,7 +750,7 @@ function mapJob(r){
  const ex=Object.keys(o.addons||{}).filter(k=>o.addons[k]).join(', ');
  const wm=r.when_mode;
  const mins=svc==='snow'?((o.addons&&o.addons.drive?35:20)+(o.addons&&o.addons.veh?10*o.addons.veh:0)):(MINS[svc]||60);
- return {id:r.id,svc,t:jobTitle(svc,o),price,vprice:Math.round(price/vt*100)/100,zone:r.zone||r.city||'',address:r.address||'',
+ return {id:r.id,lastMsg:r.last_msg||null,svc,t:jobTitle(svc,o),price,vprice:Math.round(price/vt*100)/100,zone:r.zone||r.city||'',address:r.address||'',
   x:(o.pets&&o.pets!=='none'?'PETS: '+({dog:'dog',cat:'cat',both:'dog and cat',other:'other pet'}[o.pets]||o.pets)+' · ':'')+(svc==='snow'?'Snow and ice cleared':(ex?'Add-ons: '+ex:'Standard'))+(r.notes?' · Note: '+r.notes:''),mins,
   pay:(r.pay_method==='onsite'&&r.pay_status!=='prepaid')?'onsite':'card',
   lvl:svc==='snow'?(r.level||'standard'):undefined,storm:svc==='snow'?(st&&st.active?st.tier+', about '+st.inches+' in':'No snow forecast'):'',
@@ -762,6 +805,8 @@ async function bootLive(){
 }
 const H={
  instshow:()=>instShow(),
+ jchat:a=>openChat(a.j),
+ jchatback:()=>closeChat(),
  enpush:()=>{pushSync(true).then(s=>{toast(s==='on'?'Job alerts are on for this device':s==='blocked'?'Alerts are blocked in your settings':s==='ios-install'?'Add TAZK Crew to your Home Screen first':'Alerts are not available right now');render()})},
  instlater:()=>{instWrite({later:Date.now()});instHide()},
  instok:()=>{instWrite({later:Date.now()});instHide()},
