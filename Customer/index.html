@@ -1110,7 +1110,7 @@ function viewQuote(){
   <div class="row between" style="font-size:20px"><b>Total, price locked</b><b class="num">${money(q.total)}</b></div>
  </section>
  ${d.err?`<div class="err" role="alert">${esc(d.err)}</div>`:''}
- <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out||ui.booking?'disabled':''}>${out?'Not available in your area yet':ui.booking?'Booking...':'Book now for '+money(q.total)}</button>
+ <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out||ui.booking?'disabled':''}>${out?'Not available in your area yet':ui.booking?'Booking...':capFullFor(q)?'Join the waitlist':'Book now for '+money(q.total)}</button>
   <div class="sm muted" style="text-align:center">${d.pay==='onsite'?'Pay your operator on site. Nothing due today.':'Demo mode, no card is charged'}</div></div></div>`;
 }
 
@@ -1192,6 +1192,21 @@ async function sendChat(){
  c.busy=false}
 document.addEventListener('input',e=>{if(e.target.id==='chatin'&&ui.chat)ui.chat.text=e.target.value});
 document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();sendChat()}});
+/* ---------- Capacity and waitlist ---------- */
+let CAP={snow:false,other:false,passOut:true,mine:[],loaded:false};
+async function loadCap(){
+ if(!LIVE||!SES)return;
+ try{const c=await api('/capacity'),n={snow:!!c.snow.full,other:!!c.other.full,passOut:!!c.pass_sold_out,mine:c.my_waitlist||[],loaded:true};
+  const ch=JSON.stringify(n)!==JSON.stringify(CAP);CAP=n;if(ch&&!ui.booking)render()}catch(e){}}
+const capFullFor=q=>LIVE&&q.lines.some(l=>l.it.svc==='snow'?CAP.snow:CAP.other);
+const onWL=id=>CAP.mine.some(m=>m.kind==='pass'&&(m.plan===id||(m.plan==='season'&&id==='snow')));
+async function joinWL(d,q){
+ if(ui.booking)return;ui.booking=true;d.err='';render();
+ try{for(const l of q.lines){const b=reqBody(d,l,'wl','onsite');await api('/waitlist',{method:'POST',body:{kind:'service',service_slug:b.service_slug,zone:b.zone,address:b.address,level:b.level,options:b.options,note:b.notes}})}
+  ui.draft=newDraft();ui.screen='waitlist';ui.booking=false;await loadCap();render();window.scrollTo(0,0)}
+ catch(e){ui.booking=false;d.err=e.message;if(e.code===401){forceOut(e.message);return}render()}}
+function viewWaitlist(){return `<div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><h2>You are on the waitlist</h2></div>
+ <section class="card ring"><b>We are at full capacity right now.</b><div class="muted">We saved your request. If a spot opens we will send you an alert and you can book it. This does not guarantee service, so please plan for it.</div><button class="btn" data-a="home">Back to home</button></section>`}
 function pushCard(){
  if(PUSH==='off'&&pushOK())return `<section class="card line"><b>Get alerts for this order</b><div class="sm muted">We will tell you when your operator is assigned, on the way and done, even if the app is closed.</div><button class="btn lime sm2" data-a="enpush">Turn on alerts</button></section>`;
  if(PUSH==='ios-install')return `<section class="card line"><b>Get alerts on iPhone</b><div class="sm muted">Tap Share, then Add to Home Screen, and open TAZK from your Home Screen. Then turn on alerts in Account.</div></section>`;
@@ -1227,7 +1242,7 @@ function viewPlans(){
    <div class="sm" style="opacity:.8">${p.per}</div><div>${p.desc}</div>
    ${p.incl?`<ul class="inc">${p.incl.map(t=>`<li>${t}</li>`).join('')}</ul>`:''}
    ${p.rules?`<details class="rules" open><summary>The rules, in plain words</summary><ul class="inc">${p.rules.map(t=>`<li>${t}</li>`).join('')}</ul></details>`:''}
-   <button class="btn ${has?'ghost':''}" ${has?'disabled':''} data-a="plan" data-p="${p.id}" ${btn&&!has?`style="${btn}"`:''}>${has?'Subscribed':(LIVE?'Request this plan':'Get this plan')}</button></section>`}).join('')}`;
+   <button class="btn ${has||(LIVE&&onWL(p.id))?'ghost':''}" ${has||(LIVE&&onWL(p.id))?'disabled':''} data-a="plan" data-p="${p.id}" ${btn&&!has?`style="${btn}"`:''}>${has?'Subscribed':(LIVE?(CAP.passOut?(onWL(p.id)?'On the waitlist':'Sold out · Join the waitlist'):'Request this plan'):'Get this plan')}</button></section>`}).join('')}`;
 }
 
 /* ---------- Render ---------- */
@@ -1237,6 +1252,7 @@ function render(){
  if(ui.screen==='quote'&&ui.draft.items.length)view=viewQuote();
  else if(ui.screen==='track')view=viewTrack();
  else if(ui.screen==='chat'&&ui.chat){const jj=S.jobs.find(x=>x.id===ui.chat.id),pp=jj&&opOf(jj);view=viewChat(pp?pp.name:'Your operator',jj?SVC[jj.svc].name:'')}
+ else if(ui.screen==='waitlist')view=viewWaitlist();
  else if(ui.screen==='alerts')view=viewAlerts();
  else if(ui.screen==='chat')view=viewChat();
  else if(ui.tab==='activity')view=viewActivity();
@@ -1315,7 +1331,7 @@ function mapJob(r){
 }
 let JOBS_BUSY=false;
 async function refreshJobs(initial){
- if(!LIVE||!SES||JOBS_BUSY)return;JOBS_BUSY=true;
+ if(!LIVE||!SES||JOBS_BUSY)return;JOBS_BUSY=true;loadCap();
  try{
   const rows=await api('/requests'),rt=rtLoad(),prev={};S.jobs.forEach(j=>{prev[j.id]=j});
   const before=S.jobs.map(j=>j.id+j.status+j.price).join('|');
@@ -1334,6 +1350,7 @@ async function bootLive(){
   A.signedIn=true;saveA();
   const r=await Promise.all([api('/services'),api('/config')]);applyConfig(r[1],r[0]);
   await refreshJobs(true);
+  loadCap();
   pushSync(false).then(()=>render());
  }catch(e){
   if(e.code===401||e.code===403){forceOut(e.message);return}
@@ -1358,6 +1375,7 @@ async function bookLive(){
  if(!d.pets){d.err='Tell us if there are pets at the property. It keeps our crew safe.';render();return}
  if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
  if(ui.booking)return;
+ {const q0=quote(d);if(capFullFor(q0)){await joinWL(d,q0);return}}
  ui.booking=true;d.err='';render();
  const q=quote(d),batch='b'+Date.now(),pay=CARD_ON?d.pay:'onsite',bodies=q.lines.map(l=>reqBody(d,l,batch,pay)),made=[];
  try{
@@ -1370,6 +1388,7 @@ async function bookLive(){
   toast('Booked. We are finding your crew.');setTimeout(maybeInstall,2500);
  }catch(e){
   ui.booking=false;
+  if(e.message==='CAPACITY_FULL'&&!made.length){CAP.snow=CAP.snow||q.lines.some(l=>l.it.svc==='snow');CAP.other=CAP.other||q.lines.some(l=>l.it.svc!=='snow');await joinWL(d,q);return}
   if(made.length){made.map(mapJob).filter(Boolean).forEach(j=>S.jobs.push(j));save();d.err=e.message+' Part of your order may already be booked. Check Activity before trying again.'}
   else d.err=e.message;
   if(e.code===401){forceOut(e.message);return}
@@ -1514,7 +1533,7 @@ lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
   S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast(LIVE?'Signed out and local data cleared. To delete your TAZK account, contact us.':'Your account data was deleted')},
  track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
  rate:a=>{const j=S.jobs.find(x=>x.id===a.j);j.rating=+a.n;if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}}save();render()},
- plan:a=>{if(LIVE){toast('Season passes are in a private pilot. We will reach out to you soon.');return}S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
+ plan:a=>{if(LIVE){if(CAP.passOut){api('/waitlist',{method:'POST',body:{kind:'pass',plan:a.p}}).then(()=>{toast('You are on the waitlist. We will tell you when passes open.');return loadCap()}).catch(e=>toast(e.message))}else toast('Season passes are in a private pilot. We will reach out to you soon.');return}S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
  accept:a=>{const j=S.jobs.find(x=>x.id===a.j);setStatus(j,'enroute');render()},
  decline:a=>{const j=S.jobs.find(x=>x.id===a.j);(j.declined=j.declined||[]).push(j.provider);j.provider=null;dispatch(j);save();render()},
  arrive:a=>{setStatus(S.jobs.find(x=>x.id===a.j),'working');render()},
