@@ -112,6 +112,11 @@ textarea:focus,input:focus,select:focus{border-color:var(--ink);outline:none}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap}
 .thumbs img{width:72px;height:72px;object-fit:cover;border-radius:12px}
 .err{color:var(--crit);font-weight:600;font-size:14px}
+input.bad,select.bad{border-color:var(--crit)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--crit) 25%,transparent)}
+.badbox{outline:2px solid var(--crit);outline-offset:4px;border-radius:12px}
+.fe{color:var(--crit);font-weight:600;font-size:14px;margin-top:-2px}
+.shake{animation:shk .4s}@keyframes shk{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+@media (prefers-reduced-motion:reduce){.shake{animation:none}}
 
 .bar{position:fixed;left:0;right:0;bottom:0;z-index:25;background:var(--bg);border-top:1px solid var(--line);
   padding:12px max(16px,env(safe-area-inset-left,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
@@ -300,7 +305,7 @@ img.avatar{object-fit:cover;display:block}
 /* phones zoom into fields under 16px; keep them at 16px so the screen never jumps */
 input,select,textarea{font-size:16px!important}
 /* in-app messages */
-.chatlist{display:flex;flex-direction:column;gap:8px;min-height:40vh;max-height:56vh;overflow:auto;padding:4px 2px}
+.chatlist{display:flex;flex-direction:column;gap:8px;min-height:240px;height:calc(100dvh - 270px);max-height:none;overflow:auto;padding:4px 2px}
 .bub{max-width:82%;padding:8px 12px;border-radius:16px;background:rgba(127,127,127,.18);align-self:flex-start;overflow-wrap:anywhere}
 .bub.me{align-self:flex-end;background:#C8F23A;color:#0B0B0B}
 .bub .sm{opacity:.65;margin-top:2px}
@@ -507,7 +512,10 @@ function applyTheme(){const r=document.documentElement,t=A.theme;
 applyTheme();
 
 const ui={role:'customer',tab:'home',screen:'home',draft:null,order:null,sim:true,pid:'p1',aiText:'',aiMsg:'',photos:{},delAsk:false,au:newAu(),splashDone:false,heroPlayed:false};
-function newDraft(){return {items:[],zone:A.city,otherCity:A.otherCity,address:A.address,when:'tomorrow',date:'',notes:'',pets:'',photos:[],err:'',pay:A.pay}}
+const okName=v=>String(v||'').trim().split(/\s+/).filter(Boolean).length>=2;
+const okPhone=v=>digits(v).replace(/^1(?=\d{10}$)/,'').length===10;
+const needInfo=()=>LIVE&&!(okName(A.name)&&okPhone(A.phone));
+function newDraft(){return {qname:okName(A.name)?A.name:'',qphone:A.phone||'',bad:'',items:[],zone:A.city,otherCity:A.otherCity,address:A.address,when:'tomorrow',date:'',notes:'',pets:'',photos:[],err:'',pay:A.pay}}
 ui.draft=newDraft();
 
 /* ---------- Pricing ---------- */
@@ -598,6 +606,7 @@ const prog=j=>j.status==='enroute'?Math.min(.95,(Date.now()-j.t)/(j.etaMs||10000
 
 /* ---------- Views ---------- */
 const provOf=id=>S.providers.find(p=>p.id===id);
+const opFirst=p=>{const n=p&&p.name&&p.name!=='Your operator'?p.name.split(' ')[0]:'';return n};
 const opOf=j=>LIVE?(j.operator?{name:j.operator.name,verified:!!j.operator.verified,live:true}:null):provOf(j.provider);
 const VCHK='<svg class="vchk" width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="Verified operator"><title>Verified operator</title><circle cx="12" cy="12" r="11" fill="#C8F23A" stroke="#0B0B0B" stroke-width="1.6"/><path d="M7 12.5l3.2 3.2L17 8.8" fill="none" stroke="#0B0B0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const initials=n=>n.split(/[\s.&]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
@@ -883,8 +892,7 @@ function viewLogin(){
  return `<div class="wel">${heroHtml()}
   <div class="col" style="gap:6px"><h1>${up?'Create your account':'Welcome to TAZK'}</h1><div class="muted">Life happens. We handle it.</div></div>
   <form data-form="auth" data-act="lgo" class="col" novalidate>
-   ${up?`<label class="sr" for="lnm">Full name</label><input type="text" id="lnm" data-i="auName" autocomplete="name" placeholder="Full name" value="${esc(au.nm)}">`:''}
-   <label class="sr" for="lem">Email</label><input type="text" id="lem" data-i="auEmail" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(au.email)}">
+      <label class="sr" for="lem">Email</label><input type="text" id="lem" data-i="auEmail" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(au.email)}">
    <label class="sr" for="lpw">Password</label><input type="password" id="lpw" data-i="auPw" autocomplete="${up?'new-password':'current-password'}" placeholder="Password, 8 or more characters" value="${esc(au.pw)}" style="width:100%;background:var(--surface);border:1px solid transparent;border-radius:14px;padding:13px 14px;min-height:48px">
    ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'One moment...':(up?'Create account':'Sign in')}</button></form>
   <button class="linkb" data-a="lmode">${up?'I already have an account':'New to TAZK? Create an account'}</button>
@@ -1070,25 +1078,42 @@ function stormPriceCard(q){
   <div class="sm muted">The price follows the live forecast and the service level you pick. It is locked when you book.</div>
  </section>`;
 }
+const fe=(d,f)=>d.bad===f&&d.err?`<div class="fe" id="fe-${f}" role="alert">${esc(d.err)}</div>`:'';
+const FIELD_ID={name:'qn',phone:'qp',zone:'zone',address:'addr',pets:'petsg',date:'date'};
+function fail(d,f,msg){d.err=msg;d.bad=f;render();setTimeout(()=>{const el=document.getElementById(FIELD_ID[f]);if(!el)return;el.scrollIntoView({block:'center',behavior:'smooth'});el.classList.remove('shake');void el.offsetWidth;el.classList.add('shake');if(el.tagName==='INPUT')setTimeout(()=>{try{el.focus({preventScroll:true})}catch(e){}},350)},40);toast(msg)}
+function checkDraft(d){
+ if(d.zone==='__other')return ['zone','TAZK is not available in your area yet. It is coming soon.'];
+ if(needInfo()){if(!okName(d.qname))return ['name','Add your first and last name.'];if(!okPhone(d.qphone))return ['phone','Add a 10 digit mobile number.']}
+ if(!d.address.trim())return ['address','Add the street address so the operator can find you.'];
+ if(LIVE&&!d.pets)return ['pets','Tell us if there are pets at the property. It keeps our crew safe.'];
+ if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date)return ['date','Pick a date for the visit.'];
+ return null}
+function clearBad(d,el){if(d.bad){d.bad='';d.err='';if(el)el.classList.remove('bad');document.querySelectorAll('.fe').forEach(n=>n.remove())}}
 function viewQuote(){
  const d=ui.draft,q=quote(d),out=d.zone==='__other';
  return `
  <div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><h2>Your quote</h2></div>
  ${d.items.map(itemCard).join('')}
  <button class="btn ghost" data-a="home">${ic('plus',18)} Add another service</button>
+ ${needInfo()?`<section class="card"><div class="lab">Your details</div><div class="sm muted">So your operator knows who to look for. We save this to your profile.</div>
+  <label class="sr" for="qn">First and last name</label>
+  <input type="text" id="qn" data-i="qname" class="${d.bad==='name'?'bad':''}" placeholder="First and last name" value="${esc(d.qname)}" autocomplete="name">${fe(d,'name')}
+  <label class="sr" for="qp">Mobile number</label>
+  <input type="text" id="qp" data-i="qphone" class="${d.bad==='phone'?'bad':''}" placeholder="Mobile number" value="${esc(d.qphone)}" inputmode="tel" autocomplete="tel">${fe(d,'phone')}
+  <div class="sm muted">Only TAZK dispatch sees your number. Operators never do.</div></section>`:''}
  <section class="card">
   <div class="lab">Where and when</div>
   <label class="sr" for="zone">City</label>
-  <select id="zone" data-c="zone">${cityOpts(d.zone)}</select>
+  <select id="zone" data-c="zone" class="${d.bad==='zone'?'bad':''}">${cityOpts(d.zone)}</select>${fe(d,'zone')}
   <label class="sr" for="addr">Street address</label>
-  <input type="text" id="addr" data-i="address" placeholder="Street address and unit" value="${esc(d.address)}" autocomplete="street-address">
+  <input type="text" id="addr" data-i="address" class="${d.bad==='address'?'bad':''}" placeholder="Street address and unit" value="${esc(d.address)}" autocomplete="street-address">${fe(d,'address')}
   ${d.zone==='__other'?`<label class="sr" for="oc">Your city or ZIP</label><input type="text" id="oc" data-i="otherCity" data-msg="ocmsg" placeholder="Your city or ZIP code" value="${esc(d.otherCity)}">${outBox(d.otherCity,'ocmsg')}`:''}
   ${d.items.some(i=>i.svc==='snow')?`<div class="row" style="gap:12px;align-items:flex-start;margin:6px 0"><span class="ico">${ic('snow')}</span><div><b>Snow removal: your next storm</b><div class="sm muted">${esc(nextStormText(d))}</div></div></div>`:''}
   ${d.items.some(i=>i.svc!=='snow')?`${d.items.some(i=>i.svc==='snow')?'<div class="lab" style="margin-top:6px">Other services</div>':''}<div class="chips">${[['asap','ASAP, +25%'],['today','Today, +10%'],['tomorrow','Tomorrow'],['date','Pick a day']].map(w=>`<button class="chip ${d.when===w[0]?'on':''}" aria-pressed="${d.when===w[0]}" data-a="when" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
-  ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" value="${esc(d.date)}">`:''}`:''}
+  ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" class="${d.bad==='date'?'bad':''}" value="${esc(d.date)}">${fe(d,'date')}`:''}`:''}
   <div class="lab" style="margin-top:6px">Any pets at the property?</div>
-  <div class="chips" role="group" aria-label="Pets at the property">${[['none','No pets'],['dog','Dog'],['cat','Cat'],['both','Dog and cat'],['other','Other']].map(w=>`<button class="chip ${d.pets===w[0]?'on':''}" aria-pressed="${d.pets===w[0]}" data-a="pets" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
-  <div class="sm muted">Helps our crew stay safe and pick pet-friendly products.</div>
+  <div class="chips ${d.bad==='pets'?'badbox':''}" id="petsg" role="group" aria-label="Pets at the property">${[['none','No pets'],['dog','Dog'],['cat','Cat'],['both','Dog and cat'],['other','Other']].map(w=>`<button class="chip ${d.pets===w[0]?'on':''}" aria-pressed="${d.pets===w[0]}" data-a="pets" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
+  ${fe(d,'pets')}<div class="sm muted">Helps our crew stay safe and pick pet-friendly products.</div>
   <label class="sr" for="notes">Notes</label>
   <input type="text" id="notes" data-i="notes" placeholder="Notes for the crew (gate code, parking)" value="${esc(d.notes)}">
  </section>
@@ -1109,7 +1134,7 @@ function viewQuote(){
   ${q.rush?`<div class="row between"><span class="muted">Rush fee</span><span class="num">${money(q.rush)}</span></div>`:''}
   <div class="row between" style="font-size:20px"><b>Total, price locked</b><b class="num">${money(q.total)}</b></div>
  </section>
- ${d.err?`<div class="err" role="alert">${esc(d.err)}</div>`:''}
+ ${d.err&&!d.bad?`<div class="err" role="alert">${esc(d.err)}</div>`:''}
  <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out||ui.booking?'disabled':''}>${out?'Not available in your area yet':ui.booking?'Booking...':capFullFor(q)?'Join the waitlist':'Book now for '+money(q.total)}</button>
   <div class="sm muted" style="text-align:center">${d.pay==='onsite'?'Pay your operator on site. Nothing due today.':'Demo mode, no card is charged'}</div></div></div>`;
 }
@@ -1147,7 +1172,7 @@ function jobCard(j){
   ${live&&!LIVE?mapSvg(j):''}
   ${p&&p.live?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><div class="row" style="gap:6px"><b>${esc(p.name)}</b>${p.verified?VCHK:''}</div><div class="sm muted">Your TAZK operator</div></div></div>`:''}
   ${p&&!p.live&&j.status!=='dispatching'&&j.status!=='offered'?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><b>${esc(p.name)}</b><div class="sm muted">${p.rating.toFixed(1)} rating · ${p.type==='staff'?'TAZK crew':'Partner pro'}</div></div></div>`:''}
-  ${LIVE&&p&&p.live&&['offered','enroute','working'].includes(j.status)?`<button class="btn ${chatUnread(j,'crew')?'lime':'ghost'}" data-a="jchat" data-j="${j.id}">Message ${esc(p.name.split(' ')[0])}${chatUnread(j,'crew')?'<span class="cdot"></span>':''}</button>`:''}
+  ${LIVE&&p&&p.live&&['offered','enroute','working'].includes(j.status)?`<button class="btn ${chatUnread(j,'crew')?'lime':'ghost'}" data-a="jchat" data-j="${j.id}">Message ${opFirst(p)?esc(opFirst(p)):'your operator'}${chatUnread(j,'crew')?'<span class="cdot"></span>':''}</button>`:''}
   ${j.why&&j.status!=='dispatching'?`<div class="sm muted">Why this operator: ${esc(j.why)}</div>`:''}
   ${j.status==='nopro'?`<div class="sm muted">No operator was free for this slot. A TAZK dispatcher is assigning one by hand and will confirm.</div>`:''}
   ${delayNote(j)}
@@ -1165,9 +1190,9 @@ const CHATSEEN_KEY='tazk-chat-seen-v1';let CHATSEEN={};try{CHATSEEN=JSON.parse(l
 function markSeen(id,ts){CHATSEEN[id]=ts;try{localStorage.setItem(CHATSEEN_KEY,JSON.stringify(CHATSEEN))}catch(e){}}
 const chatUnread=(j,peer)=>!!(j.lastMsg&&j.lastMsg.from===peer&&Date.parse(j.lastMsg.at)>(CHATSEEN[j.id]||0));
 function chatHtml(c){
- if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi, or share a gate code or parking tip.</div>';
+ if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi'+(c.who?' to '+esc(c.who):'')+', or share a gate code or parking tip.</div>';
  return c.msgs.map(m=>`<div class="bub ${m.mine?'me':''}"><div>${esc(m.body)}</div><div class="sm">${new Date(m.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
-function viewChat(name,sub){
+function viewJobChat(name,sub){
  const c=ui.chat;
  return `<div class="row"><button class="x" data-a="jchatback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2><div class="sm muted">${esc(sub)}</div></div></div>
  <div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
@@ -1251,7 +1276,7 @@ function render(){
  let view='';
  if(ui.screen==='quote'&&ui.draft.items.length)view=viewQuote();
  else if(ui.screen==='track')view=viewTrack();
- else if(ui.screen==='chat'&&ui.chat){const jj=S.jobs.find(x=>x.id===ui.chat.id),pp=jj&&opOf(jj);view=viewChat(pp?pp.name:'Your operator',jj?SVC[jj.svc].name:'')}
+ else if(ui.screen==='chat'&&ui.chat){const jj=S.jobs.find(x=>x.id===ui.chat.id),pp=jj&&opOf(jj);view=viewJobChat(pp&&pp.name?pp.name:'Your operator',jj?SVC[jj.svc].name:'',(ui.chat.who=opFirst(pp)))}
  else if(ui.screen==='waitlist')view=viewWaitlist();
  else if(ui.screen==='alerts')view=viewAlerts();
  else if(ui.screen==='chat')view=viewChat();
@@ -1277,7 +1302,7 @@ const typing=()=>{const a=document.activeElement;return a&&/INPUT|TEXTAREA|SELEC
 function addItem(svc,pre){
  if(SVC_OFF.includes(svc)){toast((SVC[svc]?SVC[svc].name:'This service')+' is coming soon.');return}
  const d=ui.draft;
- if(!d.items.length){d.zone=A.city;d.otherCity=A.otherCity;d.address=A.address;d.pay=A.pay}
+ if(!d.items.length){d.qname=okName(A.name)?A.name:'';d.qphone=A.phone||'';d.bad='';d.zone=A.city;d.otherCity=A.otherCity;d.address=A.address;d.pay=A.pay}
  if(!d.items.some(i=>i.svc===svc))d.items.push(pre||{svc,size:0,add:{}});
  if(d.items.length===1&&svc==='battery')d.when='asap';
  ui.screen='quote';render();window.scrollTo(0,0);
@@ -1285,9 +1310,7 @@ function addItem(svc,pre){
 function book(){
  const d=ui.draft;
  if(LIVE)return bookLive();
- if(d.zone==='__other'){d.err='TAZK is not available in your area yet. It is coming soon.';render();return}
- if(!d.address.trim()){d.err='Add the street address so the operator can find you.';render();return}
- if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
+ {const bad=checkDraft(d);if(bad){fail(d,bad[0],bad[1]);return}}
  const q=quote(d),order='o'+Date.now(),wt=whenText(d);
  q.lines.forEach((l,i)=>{
   const s=SVC[l.it.svc];
@@ -1346,7 +1369,7 @@ async function bootLive(){
  try{
   const me=await api('/me');
   if(me.role!=='customer'){forceOut('This account is for the TAZK '+(me.role==='crew'?'Crew':'Admin')+' app. Use a customer account here.');return}
-  if(!A.name)A.name=me.full_name||'';
+  A.name=okName(me.full_name)?me.full_name:(okName(A.name)?A.name:'');if(me.phone&&okPhone(me.phone))A.phone=fmtPhone(me.phone);
   A.signedIn=true;saveA();
   const r=await Promise.all([api('/services'),api('/config')]);applyConfig(r[1],r[0]);
   await refreshJobs(true);
@@ -1370,11 +1393,12 @@ function reqBody(d,l,batch,pay){
  return b}
 async function bookLive(){
  const d=ui.draft;
- if(d.zone==='__other'){d.err='TAZK is not available in your area yet. It is coming soon.';render();return}
- if(!d.address.trim()){d.err='Add the street address so the operator can find you.';render();return}
- if(!d.pets){d.err='Tell us if there are pets at the property. It keeps our crew safe.';render();return}
- if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date){d.err='Pick a date for the visit.';render();return}
+ {const bad=checkDraft(d);if(bad){fail(d,bad[0],bad[1]);return}}
  if(ui.booking)return;
+ if(needInfo()){
+  try{const r=await api('/me',{method:'PATCH',body:{full_name:d.qname.trim(),phone:digits(d.qphone)}});A.name=r.full_name;A.phone=fmtPhone(r.phone);saveA()}
+  catch(e){fail(d,/phone/i.test(e.message)?'phone':'name',e.message);return}
+ }
  {const q0=quote(d);if(capFullFor(q0)){await joinWL(d,q0);return}}
  ui.booking=true;d.err='';render();
  const q=quote(d),batch='b'+Date.now(),pay=CARD_ON?d.pay:'onsite',bodies=q.lines.map(l=>reqBody(d,l,batch,pay)),made=[];
@@ -1388,6 +1412,7 @@ async function bookLive(){
   toast('Booked. We are finding your crew.');setTimeout(maybeInstall,2500);
  }catch(e){
   ui.booking=false;
+  if(/full name and phone/i.test(e.message)&&!made.length){fail(d,'name','Add your first and last name and mobile number to book.');return}
   if(e.message==='CAPACITY_FULL'&&!made.length){CAP.snow=CAP.snow||q.lines.some(l=>l.it.svc==='snow');CAP.other=CAP.other||q.lines.some(l=>l.it.svc!=='snow');await joinWL(d,q);return}
   if(made.length){made.map(mapJob).filter(Boolean).forEach(j=>S.jobs.push(j));save();d.err=e.message+' Part of your order may already be booked. Check Activity before trying again.'}
   else d.err=e.message;
@@ -1508,22 +1533,21 @@ lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
  lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase(),pw=au.pw||'';
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();return}
   if(pw.length<8){au.err='Use at least 8 characters for your password.';render();return}
-  if(au.mode==='up'&&(au.nm||'').trim().length<2){au.err='Enter your name.';render();return}
   au.busy=true;au.err='';render();
   try{
    let j;
-   if(au.mode==='up'){j=await sbAuth('signup',{email:em,password:pw,data:{full_name:au.nm.trim()}});
+   if(au.mode==='up'){j=await sbAuth('signup',{email:em,password:pw});
     if(!j.access_token){au.busy=false;au.mode='in';au.err='Check your email to confirm your account, then sign in.';render();return}}
    else j=await sbAuth('token?grant_type=password',{email:em,password:pw});
-   setSes(j);A.email=em;if(au.mode==='up')A.name=au.nm.trim();A.signedIn=true;saveA();ui.au=newAu();render();await bootLive();window.scrollTo(0,0)
+   setSes(j);A.email=em;A.signedIn=true;saveA();ui.au=newAu();render();await bootLive();window.scrollTo(0,0)
   }catch(e){au.busy=false;au.err=/Invalid login/i.test(e.message)?'Wrong email or password.':/already registered/i.test(e.message)?'That email already has an account. Sign in instead.':e.message;render()}},
  auresend:()=>toast(AUTH_DEMO?'Demo: no code was sent. Any 4 digits work.':'Code sent'),
  auname:()=>{const v=(ui.au.nm||'').trim();if(v.length<2){ui.au.err='Enter your name.';render();focusSoon('#aunm');return}A.name=v;saveA();ui.au=newAu();render();window.scrollTo(0,0)},
  auskip:()=>{ui.au=newAu();render();window.scrollTo(0,0)},
  signout:()=>{if(LIVE){SES=null;saveSes();S.jobs=[];}A.signedIn=false;saveA();ui.au=newAu();ui.tab='home';ui.screen='home';render();window.scrollTo(0,0)},
  alerts:()=>{ui.unreadIds=new Set(N.items.filter(n=>!n.read).map(n=>n.id));N.items.forEach(n=>{n.read=true});saveN();ui.screen='alerts';render();window.scrollTo(0,0)},
- pets:a=>{ui.draft.pets=a.v;ui.draft.err='';render()},
- chat:()=>{ensureGreeting();ui.screen='chat';render();scrollChat(false)},
+ pets:a=>{ui.draft.pets=a.v;ui.draft.err='';ui.draft.bad='';render()},
+ chat:()=>{ui.chat=null;ensureGreeting();ui.screen='chat';render();scrollChat(false)},
  enpush:()=>askPush(),
  ask:a=>sendChat(a.q,false),
  sim:a=>{A.sim=a.v;saveA();Object.keys(N.keys).forEach(k=>{if(/storm-sim/.test(k))delete N.keys[k]});saveN();checkStormNotes();render()},
@@ -1547,7 +1571,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a&
 document.addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.i==='aiText')ui.aiText=t.value;
- else if(t.dataset.i==='address')ui.draft.address=t.value;
+ else if(t.dataset.i==='address'){ui.draft.address=t.value;clearBad(ui.draft,t)}
  else if(t.dataset.i==='notes')ui.draft.notes=t.value;
  else if(t.dataset.i==='otherCity'||t.dataset.i==='aother'){
   if(t.dataset.i==='otherCity')ui.draft.otherCity=t.value;else{A.otherCity=t.value;saveA()}
@@ -1559,8 +1583,10 @@ document.addEventListener('input',e=>{
  else if(t.dataset.i==='auPw')ui.au.pw=t.value;
  else if(t.dataset.i==='auCode'){const d=digits(t.value).slice(0,4);t.value=d;ui.au.code=d;if(d.length===4)setTimeout(verifyCode,200)}
  else if(t.dataset.i==='aaddress'){A.address=t.value;saveA()}
- else if(t.dataset.f){A[t.dataset.f]=t.value;saveA()}
+ else if(t.dataset.i==='qname'||t.dataset.i==='qphone'){const d=ui.draft;if(t.dataset.i==='qphone'){t.value=fmtPhone(t.value);d.qphone=t.value}else d.qname=t.value;clearBad(d,t)}
+ else if(t.dataset.f){A[t.dataset.f]=t.value;saveA();if(t.dataset.f==='name'||t.dataset.f==='phone')syncProfile()}
 });
+let PSYNC;function syncProfile(){if(!LIVE||!SES)return;clearTimeout(PSYNC);PSYNC=setTimeout(()=>{const b={};if(okName(A.name))b.full_name=A.name.trim();if(okPhone(A.phone))b.phone=digits(A.phone);if(Object.keys(b).length)api('/me',{method:'PATCH',body:b}).catch(()=>{})},600)}
 document.addEventListener('change',e=>{
  const t=e.target,c=t.dataset.c;
  if(c==='zone'){ui.draft.zone=t.value;render()}
