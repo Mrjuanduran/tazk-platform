@@ -315,6 +315,43 @@ def me(user=Depends(get_user)):
     return user
 
 
+class ProfilePatch(BaseModel):
+    full_name: Optional[str] = Field(default=None, max_length=120)
+    phone: Optional[str] = Field(default=None, max_length=30)
+
+
+def clean_phone(v):
+    d = "".join(c for c in (v or "") if c.isdigit())
+    if len(d) == 11 and d.startswith("1"):
+        d = d[1:]
+    return d
+
+
+def profile_complete(u):
+    return len((u.get("full_name") or "").split()) >= 2 and len(clean_phone(u.get("phone"))) == 10
+
+
+@app.patch("/me")
+def update_me(body: ProfilePatch, user=Depends(get_user)):
+    """The customer or crew member fills in their own name and phone; the profile card keeps growing from there."""
+    upd = {}
+    if body.full_name is not None:
+        n = " ".join(body.full_name.split())
+        if len(n.split()) < 2:
+            raise HTTPException(status_code=400, detail="Enter your first and last name")
+        upd["full_name"] = n
+    if body.phone is not None:
+        ph = clean_phone(body.phone)
+        if len(ph) != 10:
+            raise HTTPException(status_code=400, detail="Enter a 10 digit phone number")
+        upd["phone"] = ph
+    if not upd:
+        return user
+    db.table("profiles").update(upd).eq("id", user["id"]).execute()
+    _NAME_CACHE.pop(user["id"], None)
+    return {**user, **upd}
+
+
 class WaitlistBody(BaseModel):
     kind: str = Field(max_length=10)
     service_slug: Optional[str] = Field(default=None, max_length=40)
@@ -559,6 +596,8 @@ def when_to_requested_at(body: RequestCreate):
 @app.post("/requests", status_code=201)
 def create_request(body: RequestCreate, user=Depends(get_user)):
     require_role(user, ["customer"])
+    if not profile_complete(user):
+        raise HTTPException(status_code=409, detail="Add your full name and phone number to book")
     if (body.latitude is None) != (body.longitude is None):
         raise HTTPException(status_code=400, detail="Latitude and longitude must be provided together")
     if not body.service_id and not body.service_slug:
@@ -620,6 +659,25 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
         fail("CREATE_REQUEST_ERROR", e, "Could not create service request")
 
 
+_NAME_CACHE = {}
+
+
+def name_for(uid, full_name):
+    """Profile name, or the part of the sign-in email before the @ when the profile has no name yet."""
+    if (full_name or "").strip():
+        return full_name.strip()
+    if uid in _NAME_CACHE:
+        return _NAME_CACHE[uid]
+    n = ""
+    try:
+        em = db.auth.admin.get_user_by_id(uid).user.email or ""
+        n = em.split("@")[0].replace(".", " ").replace("_", " ").title()
+    except Exception:
+        pass
+    _NAME_CACHE[uid] = n
+    return n
+
+
 def short_name(full):
     parts = (full or "").split()
     if not parts:
@@ -645,7 +703,7 @@ def attach_operator(rows):
         by_req = {x["request_id"]: info.get(x["crew_user_id"]) for x in a}
         for r in rows:
             p = by_req.get(r["id"])
-            r["operator"] = {"name": short_name(p.get("full_name")), "verified": bool(p.get("verified"))} if p else None
+            r["operator"] = {"name": short_name(name_for(p["id"], p.get("full_name"))), "verified": bool(p.get("verified"))} if p else None
     except Exception as e:
         print(f"TAZK_OPERATOR_ERROR: {type(e).__name__}: {e}", flush=True)
     return rows
@@ -668,6 +726,21 @@ def attach_last_msg(rows):
     return rows
 
 
+def attach_customer_first(rows):
+    """The operator sees only the customer's first name, never a phone number."""
+    ids = list({r["customer_id"] for r in rows if r.get("customer_id")})
+    if not ids:
+        return rows
+    try:
+        ps = db.table("profiles").select("id,full_name").in_("id", ids).execute().data or []
+        names = {p["id"]: (name_for(p["id"], p.get("full_name")).split() or [""])[0] for p in ps}
+        for r in rows:
+            r["customer_first"] = names.get(r.get("customer_id")) or ""
+    except Exception as e:
+        print(f"TAZK_CUSTNAME_ERROR: {type(e).__name__}: {e}", flush=True)
+    return rows
+
+
 @app.get("/requests")
 def list_requests(user=Depends(get_user)):
     role = user["role"]
@@ -684,7 +757,7 @@ def list_requests(user=Depends(get_user)):
             mine = db.table("service_requests").select("*").in_("id", ids).order("created_at").execute().data or []
         by_id = {i["id"]: i for i in (available.data or [])}
         by_id.update({i["id"]: i for i in mine})
-        return attach_last_msg(sorted(by_id.values(), key=lambda i: i.get("created_at") or ""))
+        return attach_last_msg(attach_customer_first(sorted(by_id.values(), key=lambda i: i.get("created_at") or "")))
     raise HTTPException(status_code=403, detail="Role not enabled")
 
 
@@ -765,7 +838,7 @@ def send_message(request_id: str, body: MessageBody, user=Depends(get_user)):
     except Exception as e:
         fail("SEND_MESSAGE_ERROR", e, "Could not send the message")
     to = crew_id if user["role"] == "customer" else req["customer_id"]
-    who = "Customer" if user["role"] == "customer" else short_name(user.get("full_name"))
+    who = (name_for(user["id"], user.get("full_name")).split() or ["Customer"])[0] if user["role"] == "customer" else short_name(name_for(user["id"], user.get("full_name")))
     push("Message from " + who, text[:120], user_ids=[to], tag="msg-" + request_id)
     return {"id": row["id"], "at": row["created_at"]}
 
