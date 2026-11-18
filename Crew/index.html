@@ -49,6 +49,7 @@ button,input,select{font:inherit;color:inherit} button{cursor:pointer}
 
 .top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bg);margin-inline:-16px;padding:10px 16px;border-bottom:1px solid var(--line)}
 .top-in{max-width:460px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px}
+.hb{position:relative;border:0;background:transparent;color:inherit;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;padding:2px;cursor:pointer}
 .brand{font-family:var(--f-head);font-weight:700;font-size:24px;letter-spacing:-.03em;display:flex;align-items:center;gap:8px}
 .bang{display:inline-flex;align-items:center;justify-content:center;background:var(--lime);color:#0B0B0B;border-radius:7px;padding:0 7px;line-height:1.25}
 .protag{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
@@ -186,7 +187,14 @@ input:focus,select:focus{border-color:var(--ink);outline:none}
 /* phones zoom into fields under 16px; keep them at 16px so the screen never jumps */
 input,select,textarea{font-size:16px!important}
 /* in-app messages */
-.chatlist{display:flex;flex-direction:column;gap:8px;min-height:40vh;max-height:56vh;overflow:auto;padding:4px 2px}
+.chatlist{display:flex;flex-direction:column;gap:8px;min-height:240px;height:calc(100dvh - 270px);max-height:none;overflow:auto;padding:4px 2px}
+button,[data-a],.chip,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tap{transform:scale(.97);opacity:.85}
+.wait{opacity:.6;pointer-events:none}
+.chatpage{display:flex;flex-direction:column;gap:10px;min-height:260px}
+.chatpage .chatlist{flex:1;min-height:0;height:auto;max-height:none}
+.chatpage .chatform,.chatpage .sm,.chatpage .card{flex:none}
+
 .bub{max-width:82%;padding:8px 12px;border-radius:16px;background:rgba(127,127,127,.18);align-self:flex-start;overflow-wrap:anywhere}
 .bub.me{align-self:flex-end;background:#C8F23A;color:#0B0B0B}
 .bub .sm{opacity:.65;margin-top:2px}
@@ -222,7 +230,7 @@ const CREW_PAY=0.65, PARTNER_PAY=0.80; // placeholder shares of job value, set y
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>{const r=Math.round(n*100)/100;return '$'+(Number.isInteger(r)?r.toLocaleString('en-US'):r.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}))};
-const IC={
+const IC={chat:'<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
  spark:'<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
  truck:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="17" r="1.6"/><circle cx="17" cy="17" r="1.6"/>',
  snow:'<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>',
@@ -339,14 +347,14 @@ const CHATSEEN_KEY='tazk-chat-seen-v1';let CHATSEEN={};try{CHATSEEN=JSON.parse(l
 function markSeen(id,ts){CHATSEEN[id]=ts;try{localStorage.setItem(CHATSEEN_KEY,JSON.stringify(CHATSEEN))}catch(e){}}
 const chatUnread=(j,peer)=>!!(j.lastMsg&&j.lastMsg.from===peer&&Date.parse(j.lastMsg.at)>(CHATSEEN[j.id]||0));
 function chatHtml(c){
- if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi, or share a gate code or parking tip.</div>';
+ if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi'+(c.who?' to '+esc(c.who):'')+', or ask about gate codes and parking.</div>';
  return c.msgs.map(m=>`<div class="bub ${m.mine?'me':''}"><div>${esc(m.body)}</div><div class="sm">${new Date(m.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
 function viewChat(name,sub){
  const c=ui.chat;
  return `<div class="row"><button class="x" data-a="jchatback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2><div class="sm muted">${esc(sub)}</div></div></div>
- <div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
+ <div class="chatpage"><div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
  ${c.open?`<form id="chatform" class="chatform"><label class="sr" for="chatin" style="position:absolute;left:-9999px">Message</label><input id="chatin" type="text" maxlength="500" placeholder="Write a message" autocomplete="off" enterkeyhint="send" value="${esc(c.text||'')}"><button class="btn lime" type="submit" style="width:auto;padding:0 18px">Send</button></form><div class="sm muted">Open until the job is done. Phone numbers are never shared.</div>`
- :`<div class="card line sm muted">This chat is closed. Messages are open from when an operator accepts until the job is done.</div>`}`}
+ :`<div class="card line sm muted">This chat is closed. Messages are open from when an operator accepts until the job is done.</div>`}</div>`}
 function paintChat(){const l=document.getElementById('chatlist');if(!l||!ui.chat)return;const near=l.scrollHeight-l.scrollTop-l.clientHeight<90;l.innerHTML=chatHtml(ui.chat);if(near)l.scrollTop=l.scrollHeight}
 async function loadChat(quiet){
  const c=ui.chat;if(!c)return;
@@ -367,7 +375,34 @@ async function sendChat(){
 document.addEventListener('input',e=>{if(e.target.id==='chatin'&&ui.chat)ui.chat.text=e.target.value});
 document.addEventListener('submit',e=>{if(e.target.id==='chatform'){e.preventDefault();sendChat()}});
 const CLAIMED=new Set();
-const chatBtn=a=>`<button class="btn ${chatUnread(a,'customer')?'':'ghost'}" data-a="jchat" data-j="${a.id}">Message customer${chatUnread(a,'customer')?'<span class="cdot"></span>':''}</button>`;
+/* ---------- Help and support: automated assistant for the crew ---------- */
+const HQ=['How do I take a job?','How do I get paid?','What if the customer is not home?','How do snow levels work?','Something went wrong with a job'];
+let HCH=[];try{HCH=JSON.parse(localStorage.getItem('tazk-crew-help-v1')||'[]')}catch(e){}
+const saveH=()=>{try{localStorage.setItem('tazk-crew-help-v1',JSON.stringify(HCH.slice(-40)))}catch(e){}};
+function ensureHelp(){if(!HCH.length){HCH.push({from:'bot',text:"Hi, I'm the TAZK assistant for the crew, open 24 hours a day. Ask me about jobs, pay, snow levels or what to do when something goes wrong.",at:Date.now()});saveH()}}
+function helpAnswer(q){
+ const s=q.toLowerCase(),has=re=>re.test(s);
+ if(has(/^(hi|hello|hey|hola)\b/))return 'Hi! Ask me about taking jobs, pay, snow levels, messaging customers or problems on site.';
+ if(has(/thank|gracias/))return "Anytime. I'm here 24 hours a day.";
+ if(has(/take|accept|claim|assign|tomar|job|trabajo/)&&!has(/wrong|problem|issue/))return 'New jobs show on the Jobs tab. Tap Take job to claim one, or wait for dispatch to assign it. You get an alert when a new job comes in and when one is assigned to you. Turn on notifications in Profile if you are not getting them.';
+ if(has(/paid|pay|cash|earn|money|cobr|pago|turn.?in/))return 'Each job shows your pay before you take it. For pay on site jobs, collect the amount shown and turn the cash in to TAZK. Season Pass jobs are already prepaid, and snow jobs with several visits pay per visit. Your totals are in Earnings.';
+ if(has(/not home|nobody|no one|absent|gate|locked|access|parking|customer/))return 'Use Message on the job to write to the customer. It is open from when you accept until the job is done, and phone numbers are never shared. If you still cannot reach them or get in, take photos of the site, do not enter anywhere you were not invited, and tell dispatch.';
+ if(has(/snow|level|vip|active|standard|storm|nieve/))return 'Standard clears after the storm. Active clearing works while it snows and makes a final pass after. VIP Always Clear covers before, during and after. The job card shows which level and which visit you are on, and the pay for that visit.';
+ if(has(/wrong|problem|issue|damage|hurt|injur|accident|complain|problema|danger|unsafe/))return 'If anyone is hurt or in danger, call 911 first. For anything else, stop work if it is unsafe, take photos, write down what happened and tell dispatch right away. Do not argue with the customer. Do not promise refunds or discounts. TAZK will take it from there.';
+ if(has(/notif|alert|push|sound/))return 'In Profile, turn on notifications to get job alerts with the app closed. On iPhone, add the app to your Home Screen first.';
+ if(has(/pet|dog|cat/))return 'Pets are listed on the job card as PETS. If a dog is loose or aggressive, do not enter the area. Message the customer to secure the pet or tell dispatch.';
+ return "I can help with taking jobs, pay, snow levels, messaging customers and problems on site. I can't answer that one yet. For anything urgent, tell dispatch.";
+}
+function helpSend(text){text=String(text||'').trim();if(!text)return;HCH.push({from:'me',text,at:Date.now()});saveH();render();helpScroll();
+ setTimeout(()=>{HCH.push({from:'bot',text:helpAnswer(text),at:Date.now()});saveH();if(ui.help){render();helpScroll()}},500)}
+function helpScroll(){setTimeout(()=>{const l=document.getElementById('helplist');if(l)l.scrollTop=l.scrollHeight},30)}
+function viewHelp(){
+ return `<div class="row"><button class="x" data-a="helpback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">TAZK Assistant</h2><div class="sm muted">Automated help for the crew, 24/7</div></div></div>
+ <div class="chatpage"><div id="helplist" class="chatlist">${HCH.map(m=>`<div class="bub ${m.from==='me'?'me':''}"><div>${esc(m.text)}</div></div>`).join('')}</div>
+ <div class="chips">${HQ.map(q=>`<button class="chip" data-a="hask" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
+ <form id="helpform" class="chatform"><label class="sr" for="helpin" style="position:absolute;left:-9999px">Message</label><input id="helpin" type="text" maxlength="300" placeholder="Ask a question" autocomplete="off" enterkeyhint="send"><button class="btn lime" type="submit" style="width:auto;padding:0 18px">Send</button></form></div>`}
+document.addEventListener('submit',e=>{if(e.target.id==='helpform'){e.preventDefault();const i=document.getElementById('helpin');if(i){const v=i.value;i.value='';helpSend(v)}}});
+const chatBtn=a=>`<button class="btn ${chatUnread(a,'customer')?'':'ghost'}" data-a="jchat" data-j="${a.id}">Message ${a.cust?esc(a.cust):'customer'}${chatUnread(a,'customer')?'<span class="cdot"></span>':''}</button>`;
 function pushCard(){
  if(PUSH==='off'&&pushOK())return `<section class="card ring"><b>Turn on job alerts</b><div class="sm muted">Get a sound and an alert the moment a job comes in, even with your phone locked.</div><button class="btn" data-a="enpush">Turn on alerts</button></section>`;
  if(PUSH==='ios-install')return `<section class="card ring"><b>Get job alerts on iPhone</b><div class="sm muted">Tap Share, then Add to Home Screen, and open TAZK Crew from your Home Screen. Then turn on alerts.</div></section>`;
@@ -493,14 +528,15 @@ function viewProfile(){
   ${crew?'<div class="sm muted">Set by your TAZK dispatcher.</div>':''}</section>
  <section class="card"><h3>Pay</h3><div class="muted sm">${crew?'Your pay for each job is shown on the assignment. Snow jobs with several visits pay per visit, and Season Pass jobs are already prepaid. For pay on site jobs, collect the amount shown and turn the cash in to TAZK.':'Partner Pros keep '+Math.round(PARTNER_PAY*100)+'% of each job value. You always see your payout before you accept.'}</div></section>
  ${instRow()}
+ <button class="btn ghost" data-a="help">${ic('chat',18)} Help and support, 24/7</button>
  <button class="btn ghost" data-a="signout">Sign out</button>
  ${LIVE?'':'<button class="btn ghost" data-a="reset">Reset demo data</button>'}`;
 }
 
 function render(){
  if(!P.signedIn){$('#app').innerHTML=viewAuth();return}
- const v=ui.chat?viewChat('Customer',(()=>{const jj=[...ui.queue,ui.active].find(x=>x&&x.id===ui.chat.id);return jj?jj.t:''})()):ui.tab==='jobs'?viewJobs():ui.tab==='earn'?viewEarnings():viewProfile();
- $('#app').innerHTML=`<header class="top"><div class="top-in"><div class="brand">TAZK<b class="bang">!</b></div></div></header>
+ const v=ui.help?viewHelp():ui.chat?(()=>{const jj=[...ui.queue,ui.active].find(x=>x&&x.id===ui.chat.id);ui.chat.who=jj&&jj.cust||'';return viewChat(ui.chat.who||'Customer',jj?jj.t:'')})():ui.tab==='jobs'?viewJobs():ui.tab==='earn'?viewEarnings():viewProfile();
+ $('#app').innerHTML=`<header class="top"><div class="top-in"><div class="brand">TAZK<b class="bang">!</b></div><button class="hb" data-a="help" aria-label="Help and support">${ic('chat',22)}</button></div></header>
  <main>${v}</main>
  <nav class="bar" aria-label="Main"><div class="tabs">${[['jobs','Jobs','jobs'],['earn','Earnings','wallet'],['me','Profile','user']].map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]?'aria-current="page"':''}>${ic(t[2],24)}${t[1]}</button>`).join('')}</div></nav>`;
 }
@@ -689,7 +725,7 @@ async function token(){
  if(!SES)return null;
  if(Date.now()>SES.exp){try{setSes(await sbAuth('token?grant_type=refresh_token',{refresh_token:SES.refresh}))}catch(e){SES=null;saveSes();return null}}
  return SES.access}
-async function api(path,opt){
+async function api0(path,opt){
  opt=opt||{};const t=await token();
  if(!t)throw Object.assign(new Error('Please sign in again.'),{code:401});
  let r;const safe=(opt.method||'GET')==='GET';
@@ -731,6 +767,9 @@ let flashT=null;const TTL0=document.title;
 function flashTitle(t){if(!document.hidden||flashT)return;let on=false;flashT=setInterval(()=>{on=!on;document.title=on?t:TTL0},1100)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&flashT){clearInterval(flashT);flashT=null;document.title=TTL0}});
 try{if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data&&e.data.type==='push'&&LIVE&&SES){refreshJobs(false);if(window.__chatPoll)window.__chatPoll()}})}catch(e){}
+let SLOWT=0;
+async function api(path,opt){const wt=setTimeout(()=>{if(Date.now()-SLOWT>60000){SLOWT=Date.now();try{toast('Connecting to TAZK, one moment...')}catch(e){}}},3500);try{return await api0(path,opt)}finally{clearTimeout(wt)}}
+
 
 const SIZELBL={studio:'Studio','1bed':'1 bedroom','2bed':'2 bedrooms','3bed':'3+ bedrooms',item:'1 large item',few:'A few items',garage:'Garage or basement',truck:'Full truckload','1h':'1 hour','2h':'2 hours',half:'Half day'};
 const MINS={cleaning:150,turnover:180,junk:60,handyman:60,battery:30};
@@ -750,7 +789,7 @@ function mapJob(r){
  const ex=Object.keys(o.addons||{}).filter(k=>o.addons[k]).join(', ');
  const wm=r.when_mode;
  const mins=svc==='snow'?((o.addons&&o.addons.drive?35:20)+(o.addons&&o.addons.veh?10*o.addons.veh:0)):(MINS[svc]||60);
- return {id:r.id,lastMsg:r.last_msg||null,svc,t:jobTitle(svc,o),price,vprice:Math.round(price/vt*100)/100,zone:r.zone||r.city||'',address:r.address||'',
+ return {id:r.id,cust:r.customer_first||'',lastMsg:r.last_msg||null,svc,t:jobTitle(svc,o),price,vprice:Math.round(price/vt*100)/100,zone:r.zone||r.city||'',address:r.address||'',
   x:(o.pets&&o.pets!=='none'?'PETS: '+({dog:'dog',cat:'cat',both:'dog and cat',other:'other pet'}[o.pets]||o.pets)+' · ':'')+(svc==='snow'?'Snow and ice cleared':(ex?'Add-ons: '+ex:'Standard'))+(r.notes?' · Note: '+r.notes:''),mins,
   pay:(r.pay_method==='onsite'&&r.pay_status!=='prepaid')?'onsite':'card',
   lvl:svc==='snow'?(r.level||'standard'):undefined,storm:svc==='snow'?(st&&st.active?st.tier+', about '+st.inches+' in':'No snow forecast'):'',
@@ -790,10 +829,10 @@ async function refreshJobs(initial){
 function forceOut(msg){SES=null;saveSes();P.signedIn=false;P.online=false;ui.offer=ui.active=ui.last=null;ui.queue=[];JOBX.avail=[];ui.au=newAu();ui.au.err=msg||'';save();render()}
 async function bootLive(){
  try{
-  const me=await api('/me');
+  const [me,sv]=await Promise.all([api('/me'),api('/services')]);
   if(me.role!=='crew'){forceOut('This account is not a Crew account yet. Apply to join the Crew and we will activate it.');return}
   P.name=me.full_name||P.name||'';P.signedIn=true;
-  const sv=await api('/services');sv.forEach(x=>{SVSLUG[x.id]=x.slug});
+  sv.forEach(x=>{SVSLUG[x.id]=x.slug});
   save();ui.tab='jobs';
   await refreshJobs(true);
   pushSync(false).then(()=>render());
@@ -806,6 +845,9 @@ async function bootLive(){
 const H={
  instshow:()=>instShow(),
  jchat:a=>openChat(a.j),
+ help:()=>{ui.chat=null;ensureHelp();ui.help=true;render();window.scrollTo(0,0)},
+ helpback:()=>{ui.help=false;render()},
+ hask:a=>helpSend(a.q),
  jchatback:()=>closeChat(),
  enpush:()=>{pushSync(true).then(s=>{toast(s==='on'?'Job alerts are on for this device':s==='blocked'?'Alerts are blocked in your settings':s==='ios-install'?'Add TAZK Crew to your Home Screen first':'Alerts are not available right now');render()})},
  instlater:()=>{instWrite({later:Date.now()});instHide()},
@@ -828,7 +870,7 @@ const H={
   try{localStorage.setItem(APPKEY,JSON.stringify({name:au.apName.trim(),phone:digits(au.apPhone),zone:au.apZone,at:Date.now()}))}catch(e){}
   au.err='';au.step='applied';render();window.scrollTo(0,0)},
  signout:()=>{P.signedIn=false;ui.offer=ui.active=ui.last=null;ui.queue=[];ui.nextAssign=0;ui.wait=0;P.online=false;save();ui.au=newAu();render();window.scrollTo(0,0)},
- tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0)},
+ tab:a=>{ui.help=false;ui.tab=a.t;render();window.scrollTo(0,0)},
  online:()=>{P.online=!P.online;if(!P.online){ui.offer=null;ui.wait=0;ui.queue=[];ui.nextAssign=0}save();render()},
  snowon:()=>{if(!isCrew()&&!P.skills.includes('snow'))P.skills.push('snow');save();render()},
  skip:()=>{ui.offer=null;ui.wait=Date.now()+3000;render()},
@@ -903,7 +945,10 @@ if(LIVE)Object.assign(H,{
   }catch(e){a.busy=false;toast(e.message)}},
  next:()=>{ui.last=null;render();refreshJobs(false)}
 });
-document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a&&H[a.dataset.a])H[a.dataset.a](a.dataset)});
+function fitChat(){const p=document.querySelector('.chatpage');if(!p)return;const nav=document.querySelector('.bar');const vh=window.visualViewport?window.visualViewport.height:innerHeight;const top=p.getBoundingClientRect().top+(window.scrollY||0);p.style.height=Math.max(260,Math.round(vh-top-(nav&&nav.offsetHeight?nav.offsetHeight:0)-10))+'px';const l=document.getElementById('chatlist')||document.getElementById('helplist');if(l)l.scrollTop=l.scrollHeight}
+{const _r=render;render=function(){_r.apply(this,arguments);requestAnimationFrame(fitChat)}}
+window.addEventListener('resize',fitChat);if(window.visualViewport)window.visualViewport.addEventListener('resize',fitChat);
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(!a||!H[a.dataset.a])return;a.classList.add('tap');setTimeout(()=>a.classList.remove('tap'),160);const r=H[a.dataset.a](a.dataset);if(r&&typeof r.then==='function'&&a.isConnected&&!a.classList.contains('chip')){a.classList.add('wait');const done=()=>a.classList.remove('wait');r.then(done,done)}});
 document.addEventListener('input',e=>{const t=e.target,i=t.dataset.i;
  if(i==='name'){P.name=t.value;save()}
  else if(i==='auPhone'){t.value=fmtPhone(t.value);ui.au.phone=t.value}
