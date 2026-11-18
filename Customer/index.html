@@ -306,6 +306,13 @@ img.avatar{object-fit:cover;display:block}
 input,select,textarea{font-size:16px!important}
 /* in-app messages */
 .chatlist{display:flex;flex-direction:column;gap:8px;min-height:240px;height:calc(100dvh - 270px);max-height:none;overflow:auto;padding:4px 2px}
+button,[data-a],.chip,select{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.tap{transform:scale(.97);opacity:.85}
+.wait{opacity:.6;pointer-events:none}
+.chatpage{display:flex;flex-direction:column;gap:10px;min-height:260px}
+.chatpage .chatlist{flex:1;min-height:0;height:auto;max-height:none}
+.chatpage .chatform,.chatpage .sm,.chatpage .card{flex:none}
+
 .bub{max-width:82%;padding:8px 12px;border-radius:16px;background:rgba(127,127,127,.18);align-self:flex-start;overflow-wrap:anywhere}
 .bub.me{align-self:flex-end;background:#C8F23A;color:#0B0B0B}
 .bub .sm{opacity:.65;margin-top:2px}
@@ -464,7 +471,7 @@ async function token(){
  if(!SES)return null;
  if(Date.now()>SES.exp){try{setSes(await sbAuth('token?grant_type=refresh_token',{refresh_token:SES.refresh}))}catch(e){SES=null;saveSes();return null}}
  return SES.access}
-async function api(path,opt){
+async function api0(path,opt){
  opt=opt||{};const t=await token();
  if(!t)throw Object.assign(new Error('Please sign in again.'),{code:401});
  let r;const safe=(opt.method||'GET')==='GET'||path==='/quote';  // safe to repeat: the server may be waking up
@@ -475,6 +482,9 @@ async function api(path,opt){
  let j=null;try{j=await r.json()}catch(e){}
  if(!r.ok){const m=j&&j.detail;throw Object.assign(new Error(typeof m==='string'?m:'Something went wrong. Try again.'),{code:r.status})}
  return j}
+let SLOWT=0;
+async function api(path,opt){const wt=setTimeout(()=>{if(Date.now()-SLOWT>60000){SLOWT=Date.now();try{toast('Connecting to TAZK, one moment...')}catch(e){}}},3500);try{return await api0(path,opt)}finally{clearTimeout(wt)}}
+
 
 /* ---------- Web push: alerts on this device, even with the app closed ---------- */
 const b64u=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
@@ -1195,9 +1205,9 @@ function chatHtml(c){
 function viewJobChat(name,sub){
  const c=ui.chat;
  return `<div class="row"><button class="x" data-a="jchatback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2><div class="sm muted">${esc(sub)}</div></div></div>
- <div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
+ <div class="chatpage"><div id="chatlist" class="chatlist" aria-live="polite">${chatHtml(c)}</div>
  ${c.open?`<form id="chatform" class="chatform"><label class="sr" for="chatin" style="position:absolute;left:-9999px">Message</label><input id="chatin" type="text" maxlength="500" placeholder="Write a message" autocomplete="off" enterkeyhint="send" value="${esc(c.text||'')}"><button class="btn lime" type="submit" style="width:auto;padding:0 18px">Send</button></form><div class="sm muted">Open until the job is done. Phone numbers are never shared.</div>`
- :`<div class="card line sm muted">This chat is closed. Messages are open from when an operator accepts until the job is done.</div>`}`}
+ :`<div class="card line sm muted">This chat is closed. Messages are open from when an operator accepts until the job is done.</div>`}</div>`}
 function paintChat(){const l=document.getElementById('chatlist');if(!l||!ui.chat)return;const near=l.scrollHeight-l.scrollTop-l.clientHeight<90;l.innerHTML=chatHtml(ui.chat);if(near)l.scrollTop=l.scrollHeight}
 async function loadChat(quiet){
  const c=ui.chat;if(!c)return;
@@ -1367,11 +1377,11 @@ async function refreshJobs(initial){
 function forceOut(msg){SES=null;saveSes();A.signedIn=false;saveA();S.jobs=[];ui.au=newAu();ui.au.err=msg||'';ui.screen='home';ui.tab='home';render()}
 async function bootLive(){
  try{
-  const me=await api('/me');
+  const [me,svc,cfg]=await Promise.all([api('/me'),api('/services'),api('/config')]);
   if(me.role!=='customer'){forceOut('This account is for the TAZK '+(me.role==='crew'?'Crew':'Admin')+' app. Use a customer account here.');return}
   A.name=okName(me.full_name)?me.full_name:(okName(A.name)?A.name:'');if(me.phone&&okPhone(me.phone))A.phone=fmtPhone(me.phone);
   A.signedIn=true;saveA();
-  const r=await Promise.all([api('/services'),api('/config')]);applyConfig(r[1],r[0]);
+  applyConfig(cfg,svc);
   await refreshJobs(true);
   loadCap();
   pushSync(false).then(()=>render());
@@ -1567,7 +1577,10 @@ lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
 document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset)return;
  if(f.dataset.form==='chat'){e.preventDefault();const i=$('#chin');if(i){const v=i.value;i.value='';sendChat(v,true)}}
  else if(f.dataset.form==='auth'){e.preventDefault();const h=H[f.dataset.act];if(h)h({})}});
-document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(a&&H[a.dataset.a])H[a.dataset.a](a.dataset)});
+function fitChat(){const p=document.querySelector('.chatpage');if(!p)return;const nav=document.querySelector('.bar');const vh=window.visualViewport?window.visualViewport.height:innerHeight;const top=p.getBoundingClientRect().top+(window.scrollY||0);p.style.height=Math.max(260,Math.round(vh-top-(nav&&nav.offsetHeight?nav.offsetHeight:0)-10))+'px';const l=document.getElementById('chatlist')||document.getElementById('helplist');if(l)l.scrollTop=l.scrollHeight}
+{const _r=render;render=function(){_r.apply(this,arguments);requestAnimationFrame(fitChat)}}
+window.addEventListener('resize',fitChat);if(window.visualViewport)window.visualViewport.addEventListener('resize',fitChat);
+document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(!a||!H[a.dataset.a])return;a.classList.add('tap');setTimeout(()=>a.classList.remove('tap'),160);const r=H[a.dataset.a](a.dataset);if(r&&typeof r.then==='function'&&a.isConnected&&!a.classList.contains('chip')){a.classList.add('wait');const done=()=>a.classList.remove('wait');r.then(done,done)}});
 document.addEventListener('input',e=>{
  const t=e.target;
  if(t.dataset.i==='aiText')ui.aiText=t.value;
