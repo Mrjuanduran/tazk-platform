@@ -10,6 +10,7 @@ from typing import Any, Optional
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
@@ -66,7 +67,12 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=800)
+
 bearer_scheme = HTTPBearer(auto_error=False)
+
+_USER_CACHE = {}   # token -> (expires, profile): saves two round trips to Supabase on every call
+USER_TTL = 45
 
 # --------------------------------------------------
 # MODELS
@@ -156,6 +162,9 @@ def get_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(beare
     token = credentials.credentials.strip()
     if not token:
         raise HTTPException(status_code=401, detail="Empty access token")
+    hit = _USER_CACHE.get(token)
+    if hit and hit[0] > time.time():
+        return dict(hit[1])
     try:
         response = httpx.get(
             f"{SUPABASE_URL}/auth/v1/user",
@@ -181,7 +190,10 @@ def get_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(beare
         raise HTTPException(status_code=500, detail="Could not load user profile")
     if not profile.data:
         raise HTTPException(status_code=403, detail="User profile not found")
-    return profile.data[0]
+    if len(_USER_CACHE) > 500:
+        _USER_CACHE.clear()
+    _USER_CACHE[token] = (time.time() + USER_TTL, profile.data[0])
+    return dict(profile.data[0])
 
 
 VAPID_PUBLIC = os.getenv("VAPID_PUBLIC_KEY", "").strip()
@@ -349,6 +361,7 @@ def update_me(body: ProfilePatch, user=Depends(get_user)):
         return user
     db.table("profiles").update(upd).eq("id", user["id"]).execute()
     _NAME_CACHE.pop(user["id"], None)
+    _USER_CACHE.clear()
     return {**user, **upd}
 
 
