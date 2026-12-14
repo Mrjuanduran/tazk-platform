@@ -95,6 +95,11 @@ input:-webkit-autofill,input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 40p
 .bars i{display:block;width:100%;background:var(--ink);border-radius:6px 6px 2px 2px;min-height:3px}
 .bars div.today i{background:var(--lime);outline:2px solid var(--ink);outline-offset:-2px}
 .tablew{overflow-x:auto}
+.amap{height:520px;border-radius:14px;overflow:hidden;background:var(--line)}.amap>div{height:100%;width:100%}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs a{width:96px;height:96px;border-radius:10px;overflow:hidden;background:var(--line);display:block}.thumbs img{width:100%;height:100%;object-fit:cover}
+.linkb{border:0;background:transparent;padding:0;font:inherit;font-weight:700;text-decoration:underline;cursor:pointer;color:inherit}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px}.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid #0B0B0B;margin-right:6px;vertical-align:-2px}
+textarea.note{min-height:70px;width:100%;font:inherit}
 table{width:100%;border-collapse:collapse;font-size:13px}
 th{text-align:left;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:6px 10px 6px 0}
 td{padding:10px 10px 10px 0;border-top:1px solid var(--line);vertical-align:middle}
@@ -135,6 +140,10 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>'$'+(Math.round(n*100)/100).toLocaleString('en-US',{maximumFractionDigits:2});
 const IC={
+ pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0114 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+ cash:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>',
+ chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ card:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2.5"/><path d="M5.5 17c.6-2 2-3 3.5-3s2.9 1 3.5 3M14 9h4M14 13h4"/>',
  home:'<path d="M3 11l9-8 9 8M5 10v10h14V10"/>',board:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/>',
  snow:'<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>',users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 5a3.5 3.5 0 010 7M18.5 14.8c1.7.7 2.7 2.4 3 5.2"/>',
  ticket:'<path d="M3 8a2 2 0 012-2h14a2 2 0 012 2v2a2 2 0 000 4v2a2 2 0 01-2 2H5a2 2 0 01-2-2v-2a2 2 0 000-4z"/><path d="M14 6v12" stroke-dasharray="2 2"/>',
@@ -268,13 +277,13 @@ function applyDash(d){
  S.cfg.payOnSite=c.payOnSite;S.cfg.snowWindowHours=c.snowWindowHours;S.cfg.rush={asap:c.rush.asap,today:c.rush.today};
  S.cfg.snow={on:c.snow.on,tiers:c.snow.tiers.map(t=>({n:t.label,max:t.max,m:t.mult})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{n:l.label,m:l.mult}])),afterHours:c.snow.afterHours,cap:c.snow.cap,alertIn:c.snow.alertIn};
  S.cfg.pass={season:{price:c.pass.season.price,storms:c.pass.season.storms,visits:1},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms,visits:3},pilotSlots:c.pass.pilotSlots,costPerVisit:c.pass.costPerVisit};
- S.cfg.pass.soldOut=!!c.pass.soldOut;S.cfg.autopilot=Object.assign({},AP_DEF,c.autopilot||{});S.apLog=d.autopilot_log||[];S.cfg.capacity=Object.assign({enabled:false,snow:25,other:8},c.capacity||{});S.capState=d.capacity||null;S.waitlist=d.waitlist||[];
+ S.cfg.pass.soldOut=!!c.pass.soldOut;S.cfg.autopilot=Object.assign({},AP_DEF,c.autopilot||{});S.apLog=d.autopilot_log||[];S.cfg.capacity=Object.assign({enabled:false,snow:25,other:8},c.capacity||{});S.cfg.pay=Object.assign({crewShare:0.65,minPerVisit:0,hourly:0},c.pay||{});S.avail=d.availability||null;S.issues=d.issues||[];S.capState=d.capacity||null;S.waitlist=d.waitlist||[];
  S.serverCfg=c;
  const cn={};(d.crew||[]).forEach(x=>{cn[x.id]=x.name});
  S.jobs=(d.jobs||[]).filter(j=>j.status!=='cancelled'&&j.svc).map(j=>({id:j.id,customer:j.customer,svc:j.svc,
   title:(SVN[j.svc]||j.svc_name)+(j.svc==='snow'?'':(j.size&&SZ[j.size]?' · '+SZ[j.size]:'')),zone:j.zone,address:j.address,price:j.price,status:ST_MAP[j.status]||'dispatching',crew:j.crew_id||null,
   when:j.svc==='snow'?'Next storm':({asap:'ASAP',today:'Today',tomorrow:'Tomorrow',date:'Scheduled'}[j.when_mode]||'Tomorrow'),lvl:j.svc==='snow'?(j.level||'standard'):null,
-  pass:j.pass_id?'pass':null,rating:j.rating||null,at:Date.parse(j.created_at)||Date.now()}));
+  pass:j.pass_id?'pass':null,rating:j.rating||null,at:Date.parse(j.created_at)||Date.now(),cid:j.customer_id||null,issue:j.issue||null}));
  S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone,verified:!!x.verified,rating:x.rating_avg,nr:x.ratings||0}));
  S.apps=(d.applications||[]).map(a=>({id:a.id,n:a.full_name,phone:a.phone,email:a.email,skills:a.skills||'—',zone:a.zone||'—',st:'new'}));
  S.buyers=(d.passes||[]).map(p=>({id:p.id,n:p.customer,type:p.type,used:p.storms_used||0,zone:'',paid:+p.price||0}));
@@ -298,7 +307,8 @@ function pushCfg(){clearTimeout(CFGT);CFGT=setTimeout(()=>{if(!LIVE)return;const
   snow:{cap:c.snow.cap,tiers:c.snow.tiers.map((t,i)=>Object.assign({},(sc.snow.tiers||[])[i]||{},{label:t.n,max:t.max,mult:t.m})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{mult:l.m}]))},
   pass:{season:{price:c.pass.season.price,storms:c.pass.season.storms},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms},costPerVisit:c.pass.costPerVisit,soldOut:!!c.pass.soldOut},
   capacity:{enabled:!!c.capacity.enabled,snow:Math.max(1,Math.round(c.capacity.snow)),other:Math.max(1,Math.round(c.capacity.other))},
-  autopilot:Object.assign({},AP_DEF,c.autopilot||{})};
+  autopilot:Object.assign({},AP_DEF,c.autopilot||{}),
+  pay:Object.assign({crewShare:0.65,minPerVisit:0,hourly:0},c.pay||{})};
  act(()=>api('/admin/config',{method:'PUT',body:{config:body}}),'Saved. Every app uses it now.')},700)}
 const ui={tab:'home',filter:'open',au:{ph:'',email:'',pw:'',err:'',busy:false},toast:'',showCfg:false,loadErr:'',np:{cid:'',type:'season'},pv:{scope:80,inches:3.2,lvl:'standard'}};
 const log=m=>{S.log.unshift({t:Date.now(),m});S.log=S.log.slice(0,30);save()};
@@ -340,21 +350,24 @@ function viewHome(){
    <button class="btn ghost" data-a="tab" data-t="storm">Open storm control</button></section>
   <section class="card line"><h3>Revenue, last 7 days</h3><div class="bars">${S.rev.map((v,i)=>`<div class="${i===6?'today':''}"><span class="num">${v}</span><i style="height:${Math.max(3,v/mx*78)}px"></i><span>${['M','T','W','T','F','S','S'][i]}</span></div>`).join('')}</div></section>
  </div>
+ ${LIVE?availCard():''}
+ ${LIVE?issuesCard():''}
  ${apCard()}
  <section class="card line"><h3>Recent activity</h3>${(LIVE?S.jobs.slice().sort((a,b)=>b.at-a.at).slice(0,6).map(j=>({m:j.title+' for '+j.customer+': '+STATUS[j.status][0],t:j.at})):S.log.slice(0,6)).map(l=>`<div class="li"><span>${esc(l.m)}</span><span class="muted sm">${ago(l.t)}</span></div>`).join('')||'<div class="muted">No jobs yet.</div>'}</section>`;
 }
 function jobRow(j){
  const [lab,cls]=STATUS[j.status];
  const lv=j.lvl?S.cfg.snow.levels[j.lvl].n:'';
- return `<div class="card line"><div class="row between wrap"><div style="min-width:0"><b>${esc(j.title)}</b><div class="sm muted">${esc(j.customer)} · ${esc(j.zone)} · ${esc(j.when)}${lv?' · '+esc(lv):''}</div></div>
-  <div class="row">${j.rating?`<span class="pill" title="Customer rating">&#9733; ${+j.rating}</span>`:''}<span class="pill ${cls}">${lab}</span><b class="num">${money(j.price)}</b></div></div>
+ return `<div class="card line"><div class="row between wrap"><div style="min-width:0"><b>${esc(j.title)}</b><div class="sm muted">${LIVE&&j.cid?`<button class="linkb" data-a="custopen" data-i="${j.cid}">${esc(j.customer)}</button>`:esc(j.customer)} · ${esc(j.zone)} · ${esc(j.when)}${lv?' · '+esc(lv):''}</div></div>
+  <div class="row">${j.issue?`<span class="pill c" title="The customer reported a problem">Problem: ${esc(REASON[j.issue]||j.issue)}</span>`:''}${j.rating?`<span class="pill" title="Customer rating">&#9733; ${+j.rating}</span>`:''}<span class="pill ${cls}">${lab}</span><b class="num">${money(j.price)}</b></div></div>
   ${j.pass?`<div class="row wrap"><span class="pill">${LIVE?'Season Pass':(j.pass==='vip'?'VIP All-Access':'Season Pass')}${j.passN?' · storm '+j.passN:''}</span><span class="sm muted">Prepaid with the pass</span></div>`:''}
   <div class="row wrap">
    <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'||(LIVE&&j.status==='working')?'disabled':''}><option value="">${LIVE&&j.crew?'Unassign (back to open jobs)':'Unassigned'}</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${c.verified?'✓ ':''}${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
    ${j.status!=='done'&&!(LIVE&&(j.status==='dispatching'||j.status==='working'))?`<button class="btn sm" data-a="adv" data-i="${j.id}" ${j.status==='dispatching'&&!j.crew?'disabled':''}>${{dispatching:'Assign',assigned:'Mark on the way',enroute:'Mark working',working:'Mark done'}[j.status]}</button>`:''}
    ${LIVE&&j.status!=='done'?(ui.cancelAsk===j.id?`<span class="sm">Cancel this job?</span><button class="btn sm" data-a="cxlyes" data-i="${j.id}">Yes, cancel</button><button class="btn sm ghost" data-a="cxlno">Keep it</button>`:`<button class="btn sm ghost" data-a="cxl" data-i="${j.id}">Cancel job</button>`):''}
+   ${LIVE&&j.status==='done'?`<button class="btn sm ghost" data-a="jobopen" data-i="${j.id}">${ui.job&&ui.job.id===j.id?'Hide photos':'Photos and report'}</button>`:''}
    ${LIVE&&j.address?`<div class="sm muted" style="flex-basis:100%">${esc(j.address)}</div>`:''}
-  </div></div>`;
+  </div>${LIVE&&ui.job&&ui.job.id===j.id?jobPanel():''}</div>`;
 }
 function viewDispatch(){
  const F={open:j=>j.status!=='done',need:j=>j.status==='dispatching',snow:j=>j.svc==='snow',done:j=>j.status==='done'};
@@ -374,11 +387,12 @@ function viewStorm(){
  const c=S.cfg.snow,st=stormInfo(),pv=ui.pv,t=tierFor(pv.inches);
  return `<div class="top"><div><h1>Storm control</h1><div class="muted">Forecast, delay warning and pricing factors</div></div>${LIVE?'':'<button class="btn lime" data-a="cfg">Export config</button>'}</div>
  ${ui.showCfg?`<section class="card line"><h3>Config JSON</h3><div class="sm muted">Copy this into the customer app settings. When the backend is live, the apps read it automatically.</div><textarea id="cfgtxt" readonly>${esc(JSON.stringify(S.cfg,null,1))}</textarea><div class="row"><button class="btn sm" data-a="copycfg">Copy</button><button class="btn ghost sm" data-a="cfg">Close</button></div></section>`:''}
- <section class="card ring"><div class="row between wrap"><h3>Forecast${LIVE?' (live, Open-Meteo)':' (demo)'}</h3>${LIVE?'':`<div class="chips">${[['off','No snow'],['on','Snow']].map(x=>`<button class="chip ${(S.sim==='off')===(x[0]==='off')?'on':''}" data-a="sim" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`}</div>
+ <section class="card ring"><div class="row between wrap"><h3>Forecast${LIVE?' (live, National Weather Service)':' (demo)'}</h3>${LIVE?'':`<div class="chips">${[['off','No snow'],['on','Snow']].map(x=>`<button class="chip ${(S.sim==='off')===(x[0]==='off')?'on':''}" data-a="sim" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>`}</div>
   ${S.sim==='off'?`<div class="muted">${LIVE?'No snow in the forecast.':'Turn on snow to simulate a storm.'}</div>`:`${LIVE?`<div><b class="num" style="font-size:22px">${S.inches} in</b> <span class="muted">${S.hoursTo>0?'starting in about '+S.hoursTo+' h':'snowing now or just finished'}</span></div>`:`<div class="grid g2">${fld('Expected inches: <b class="num">'+S.inches+' in</b>',`<input type="range" min="0.1" max="12" step="0.1" value="${S.inches}" data-c="inches" aria-label="Expected inches">`)}${fld('Starts in: <b class="num">'+S.hoursTo+' h</b>',`<input type="range" min="1" max="72" step="1" value="${S.hoursTo}" data-c="hoursTo" aria-label="Hours until snow">`)}</div>`}
   <div class="row wrap"><span class="pill">${st.t.n}</span><span class="muted sm">Pricing factor x${st.t.m.toFixed(2)}</span></div>
   <div class="grid g3 k"><div><span class="lab">Estimated visits</span><div class="num" style="font-size:20px;font-weight:700">${st.visits}</div></div><div><span class="lab">Crew online</span><div class="num" style="font-size:20px;font-weight:700">${st.crewOn}</div></div><div><span class="lab">Work after snow</span><div class="num" style="font-size:20px;font-weight:700">${st.hrs.toFixed(1)} h</div></div></div>
   ${st.late?`<div class="alert bad"><span>Over the ${S.cfg.snowWindowHours} hour promise. It is better to warn than to fall short.</span></div>${LIVE?'':`<button class="btn" data-a="warn">Warn ${S.jobs.filter(j=>j.svc==='snow'&&j.status!=='done').length} snow customers about the delay</button>`}`:`<div class="alert ok"><span>On track for the ${S.cfg.snowWindowHours} hour window.</span></div>${LIVE?'':`<button class="btn ghost" data-a="ready">Send "Tomorrow it snows, we are ready"</button>`}`}${LIVE?'<div class="sm muted">Storm alerts are recorded automatically. Sending them by text and push comes next.</div>':''}`}</section>
+ ${LIVE?availCard():''}
  <div class="grid g2">
   <section class="card line"><h3>Storm factors</h3><div class="sm muted">Multiplier by forecast inches. The customer never picks inches.</div>
    ${c.tiers.map((t,i)=>`<div class="row"><span style="flex:1">${esc(t.n)}<span class="sm muted"> ${i===c.tiers.length-1?'above '+c.tiers[i-1].max+' in':'up to '+t.max+' in'}</span></span><input type="number" step="0.05" min="1" style="width:84px" value="${t.m}" data-c="tier" data-i="${i}" aria-label="${esc(t.n)} multiplier"></div>`).join('')}</section>
@@ -395,8 +409,8 @@ function viewStorm(){
 }
 function viewCrew(){
  return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash. Mark someone verified only after their identity and background check are done: customers see a check next to their name.</div></div></div>
- <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th>${LIVE?'<th>Rating</th><th>Verified</th>':''}<th></th></tr></thead><tbody>
- ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td class="num">${c.rating?'&#9733; '+c.rating+' <span class="sm muted">('+c.nr+')</span>':'—'}</td><td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td><div class="row" style="gap:6px;flex-wrap:nowrap">${c.cash>0?(LIVE&&ui.tiFor===c.id?`<label class="sr" for="tiamt">Amount</label><input id="tiamt" type="number" min="0.01" step="0.01" max="${c.cash}" value="${c.cash}" style="width:90px"><button class="btn sm" data-a="tiok" data-i="${c.id}">Save</button><button class="btn sm ghost" data-a="tino">Cancel</button>`:`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`):''}${LIVE?`<button class="btn sm ghost" data-a="cashlog" data-i="${c.id}">History</button>`:''}</div></td></tr>`).join('')}</tbody></table></div></section>
+ <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>${LIVE?'Pay this week':'Earned'}</th><th>Cash to turn in</th>${LIVE?'<th>Rating</th><th>Verified</th>':''}<th></th></tr></thead><tbody>
+ ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?(PAYW&&PAYW.crew?money(((PAYW.crew.find(x=>x.id===c.id)||{}).total)||0):'<button class="linkb" data-a="tab" data-t="pay">See pay</button>'):money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td class="num">${c.rating?'&#9733; '+c.rating+' <span class="sm muted">('+c.nr+')</span>':'—'}</td><td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td><div class="row" style="gap:6px;flex-wrap:nowrap">${c.cash>0?(LIVE&&ui.tiFor===c.id?`<label class="sr" for="tiamt">Amount</label><input id="tiamt" type="number" min="0.01" step="0.01" max="${c.cash}" value="${c.cash}" style="width:90px"><button class="btn sm" data-a="tiok" data-i="${c.id}">Save</button><button class="btn sm ghost" data-a="tino">Cancel</button>`:`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`):''}${LIVE?`<button class="btn sm ghost" data-a="cashlog" data-i="${c.id}">History</button>`:''}</div></td></tr>`).join('')}</tbody></table></div></section>
  ${LIVE&&ui.cashFor?(()=>{const cc=S.crew.find(x=>x.id===ui.cashFor)||{n:'Crew'};const rows=ui.cashRows;
   return `<section class="card line"><div class="row between"><h3>Cash history: ${esc(cc.n)}</h3><button class="btn sm ghost" data-a="cashclose">Close</button></div>
   ${rows===null?'<div class="muted sm">Loading...</div>':rows.length?`<div class="tablew"><table><thead><tr><th>When</th><th>What</th><th>Amount</th><th>Owed after</th><th>Recorded by</th><th>Note</th></tr></thead><tbody>
@@ -439,6 +453,136 @@ function capCard(){
  return `<section class="card ring"><div class="row between"><div><h3>Capacity limit</h3><div class="sm muted">While it is only us. When full, new requests go to a waitlist and nothing is promised.</div></div><button class="sw" data-a="capon" aria-pressed="${c.enabled}" aria-label="Capacity limit on or off"></button></div>
   <div class="grid g2">${fld('Snow jobs open at once',`<input type="number" min="1" step="1" value="${c.snow}" data-c="capsnow" aria-label="Snow limit">`)}${fld('Other jobs open at once',`<input type="number" min="1" step="1" value="${c.other}" data-c="capother" aria-label="Other limit">`)}</div>
   <div class="row wrap"><span class="muted sm">Right now</span>Snow ${pill('snow')} Other ${pill('other')}</div></section>`}
+/* ---------- Operations (live): storm availability, reports, pay, customers, map ---------- */
+const REASON={quality:'quality of the work',late:'late',no_show:'nobody came',damage:'damage',other:'other'};
+let PAYW=null,REP=null,MAPD=null,CUSTS=null,CUST=null;
+const fmtD=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const pct=v=>v==null?'—':v+'%';
+function availCard(){
+ const a=S.avail;if(!a)return '';
+ const names=l=>l.map(x=>esc(x.name.split(' ')[0])).join(', ')||'—';
+ let when='';try{when=new Date(a.starts).toLocaleString('en-US',{weekday:'short',hour:'numeric'})}catch(e){}
+ return `<section class="card ring"><div class="row between wrap"><h3>Crew for the next storm</h3><span class="pill">${esc(a.tier||'Snow')} · about ${(+a.inches).toFixed(1)} in${when&&a.phase==='before'?' · '+esc(when):''}</span></div>
+  <div class="grid g4 k"><div><span class="lab">Yes</span><div class="num" style="font-size:22px;font-weight:700">${a.yes.length}</div><div class="sm muted">${names(a.yes)}</div></div>
+  <div><span class="lab">Maybe</span><div class="num" style="font-size:22px;font-weight:700">${a.maybe.length}</div><div class="sm muted">${names(a.maybe)}</div></div>
+  <div><span class="lab">No</span><div class="num" style="font-size:22px;font-weight:700">${a.no.length}</div><div class="sm muted">${names(a.no)}</div></div>
+  <div><span class="lab">No answer</span><div class="num" style="font-size:22px;font-weight:700">${a.none.length}</div><div class="sm muted">${names(a.none)}</div></div></div>
+  ${a.none.length?`<button class="btn ghost" data-a="askcrew">Ask the ${a.none.length} who have not answered</button>`:'<div class="sm muted">Everyone answered.</div>'}
+  <div class="sm muted">The crew is asked by itself once, when the storm shows up in the forecast. They answer in the Crew app.</div></section>`}
+function issuesCard(){
+ const L=S.issues||[];if(!L.length)return '';
+ return `<section class="card line"><div class="row between"><h3>Customer reports</h3><span class="pill c">${L.length} open</span></div>
+  ${L.map(i=>{const j=S.jobs.find(x=>x.id===i.request_id);return `<div class="li"><div><b>${esc(REASON[i.reason]||i.reason)}</b>${j?' · '+esc(j.title)+' for '+esc(j.customer):''}<div class="sm muted">${esc(i.note||'No note')} · ${ago(Date.parse(i.created_at))}</div></div>
+   <div class="row">${j&&j.cid?`<button class="btn sm ghost" data-a="custopen" data-i="${j.cid}">Customer</button>`:''}<button class="btn sm" data-a="issuedone" data-i="${i.request_id}">Resolved</button></div></div>`}).join('')}</section>`}
+function jobPanel(){
+ const d=ui.job.d;if(!d)return '<div class="sm muted">Loading photos...</div>';
+ const done=d.photos.filter(p=>p.kind==='done'&&p.url),iss=d.photos.filter(p=>p.kind==='issue'&&p.url);
+ const th=rows=>`<div class="thumbs">${rows.map(p=>`<a href="${esc(p.url)}" target="_blank" rel="noopener"><img src="${esc(p.url)}" alt="Job photo" loading="lazy"></a>`).join('')}</div>`;
+ return `<div class="col" style="gap:10px;border-top:1px solid var(--line);padding-top:10px">
+  <div><span class="lab">Operator's photos of the finished work</span>${done.length?th(done):'<div class="sm muted">No photos.</div>'}</div>
+  ${d.issue?`<div><span class="lab">Customer report</span><div><b>${esc(REASON[d.issue.reason]||d.issue.reason)}</b>${d.issue.note?': '+esc(d.issue.note):''} <span class="pill ${d.issue.status==='open'?'c':'g'}">${d.issue.status==='open'?'Open':'Resolved'}</span></div>${iss.length?th(iss):''}
+   ${d.issue.status==='open'?`<button class="btn sm" data-a="issuedone" data-i="${d.id}">Mark resolved</button>`:''}</div>`:''}</div>`}
+async function loadPay(start){
+ try{PAYW=await api('/admin/payouts'+(start?'?start='+start:''));render()}catch(e){toast(e.message)}}
+function payCsv(){
+ if(!PAYW)return;const rows=[['Name','Visits','Job pay','Hours','Hourly pay','Total','Cash to turn in']].concat(PAYW.crew.map(c=>[c.name,c.visits,c.jobs_pay,c.hours,c.hours_pay,c.total,c.cash_owed]));
+ const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='tazk-crew-pay-'+PAYW.start+'.csv';document.body.appendChild(a);a.click();a.remove()}
+const m2=n=>'$'+(+n||0).toFixed(2);
+function viewPay(){
+ const P=S.cfg.pay||{crewShare:.65,minPerVisit:0,hourly:0},W=PAYW;
+ const wk=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
+ return `<div class="top"><div><h1>Crew pay</h1><div class="muted">What TAZK owes each operator, from the visits they finished and their hours on shift</div></div>${W?'<button class="btn ghost" data-a="paycsv">Download CSV</button>':''}</div>
+ <section class="card line"><h3>How pay is worked out</h3><div class="sm muted">Saved by the server when each visit is finished. A job covered by a pass counts at its regular price, so the operator is never paid $0.</div>
+  <div class="grid g3">${fld('Share of the job value (%)',`<input type="number" min="0" max="100" step="1" value="${Math.round(P.crewShare*100)}" data-c="share" aria-label="Share of the job value">`)}
+  ${fld('Minimum per visit ($)',`<input type="number" min="0" step="1" value="${P.minPerVisit}" data-c="minv" aria-label="Minimum per visit">`)}
+  ${fld('Per hour on shift ($, 0 = not hourly)',`<input type="number" min="0" step="0.5" value="${P.hourly}" data-c="hourly" aria-label="Pay per hour">`)}</div>
+  <div class="sm muted">Changes apply to visits finished from now on. Visits already finished keep the pay they were saved with.</div></section>
+ ${!W?'<div class="muted">Loading...</div>':`<section class="card line"><div class="row between wrap"><div class="row"><button class="btn sm ghost" data-a="payweek" data-v="${wk(W.start,-7)}" aria-label="Previous week">&larr;</button><h3 style="margin:0">Week of ${fmtD(W.start)} to ${fmtD(W.end)}</h3><button class="btn sm ghost" data-a="payweek" data-v="${wk(W.start,7)}" aria-label="Next week">&rarr;</button></div><b class="num" style="font-size:22px">${m2(W.total)}</b></div>
+  <div class="tablew"><table><thead><tr><th>Name</th><th>Visits</th><th>Job pay</th><th>Hours</th><th>Hourly pay</th><th>Total</th><th>Cash to turn in</th><th></th></tr></thead><tbody>
+  ${W.crew.map(c=>`<tr><td><b>${esc(c.name)}</b>${c.open_shift_too_long?'<div class="sm" style="color:var(--crit)">Shift open over 16 h: they forgot to end it</div>':''}</td><td class="num">${c.visits}</td><td class="num">${m2(c.jobs_pay)}</td><td class="num">${c.hours}</td><td class="num">${m2(c.hours_pay)}</td><td class="num"><b>${m2(c.total)}</b></td><td class="num">${m2(c.cash_owed)}</td>
+   <td>${c.lines.length?`<button class="btn sm ghost" data-a="payopen" data-i="${c.id}">${ui.payOpen===c.id?'Hide':'Visits'}</button>`:''}</td></tr>
+   ${ui.payOpen===c.id?`<tr><td colspan="8">${c.lines.map(l=>`<div class="li"><span class="sm">${new Date(l.created_at).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})} · visit ${l.visit_no}</span><span class="num">${m2(+l.amount)}</span></div>`).join('')}</td></tr>`:''}`).join('')||'<tr><td colspan="8" class="muted">No crew yet.</td></tr>'}
+  </tbody></table></div><div class="sm muted">Cash to turn in is what they owe TAZK today from pay on site jobs; settle it in Crew.</div></section>`}`}
+async function loadReports(){try{REP=await api('/admin/reports');render()}catch(e){toast(e.message)}}
+function repTable(title,rows,label){
+ return `<section class="card line"><h3>${title}</h3><div class="tablew"><table><thead><tr><th>${label}</th><th>Jobs</th><th>Revenue</th><th>Avg price</th><th>Crew pay</th><th>Pay per visit</th><th>Minutes per visit</th><th>Margin</th><th>Rating</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr><td><b>${esc(r.name||r.key)}</b></td><td class="num">${r.jobs}</td><td class="num">${money(r.revenue)}</td><td class="num">${money(r.avg_price)}</td><td class="num">${money(r.crew_pay)}</td><td class="num">${money(r.pay_per_visit)}</td><td class="num">${r.avg_minutes==null?'—':r.avg_minutes+' min'}</td><td class="num">${money(r.margin)} <span class="sm muted">${pct(r.margin_pct)}</span></td><td class="num">${r.rating==null?'—':'&#9733; '+r.rating}</td></tr>`).join('')||'<tr><td colspan="9" class="muted">No finished jobs yet this season.</td></tr>'}
+ </tbody></table></div></section>`}
+function viewReports(){
+ const R=REP;if(!R)return '<div class="top"><div><h1>Reports</h1></div></div><div class="muted">Loading...</div>';
+ const T=R.total,P=R.passes;
+ const svcName=k=>(S.cfg.services[k]||{}).n||SVN[k]||k;
+ return `<div class="top"><div><h1>Reports</h1><div class="muted">Season ${esc(R.season)}, finished jobs since ${fmtD(R.since)}. Use them to decide what to raise or lower.</div></div><button class="btn ghost" data-a="tab" data-t="reports">Refresh</button></div>
+ <div class="grid g4 k">
+  <div class="card kpi"><span class="lab">Revenue</span><span class="big num">${money(T.revenue)}</span><span class="sm muted">${T.jobs} jobs, ${T.visits} visits</span></div>
+  <div class="card kpi"><span class="lab">Crew pay</span><span class="big num">${money(T.crew_pay)}</span><span class="sm muted">${money(T.pay_per_visit)} per visit</span></div>
+  <div class="card kpi"><span class="lab">Left after crew pay</span><span class="big num">${money(T.margin)}</span><span class="sm muted">${pct(T.margin_pct)} of revenue, before insurance, fuel and salt</span></div>
+  <div class="card kpi"><span class="lab">Rating and reports</span><span class="big num">${T.rating==null?'—':'&#9733; '+T.rating}</span><span class="sm muted">${R.issues.total} problem report${R.issues.total===1?'':'s'}</span></div></div>
+ ${repTable('By service',R.by_service.map(r=>Object.assign({name:svcName(r.key)},r)),'Service')}
+ ${repTable('By city',R.by_city,'City')}
+ ${repTable('By storm',R.by_storm.map(r=>Object.assign({name:(r.date?fmtD(r.date):r.key)+(r.inches!=null?' · '+(+r.inches).toFixed(1)+' in':'')},r)),'Storm')}
+ <section class="card line"><h3>Season passes: what was paid against the work used</h3>
+  <div class="grid g4 k"><div><span class="lab">Passes sold</span><div class="num" style="font-size:20px;font-weight:700">${P.sold}</div><div class="sm muted">${money(P.revenue)} collected</div></div>
+  <div><span class="lab">Visits on passes</span><div class="num" style="font-size:20px;font-weight:700">${P.jobs}</div><div class="sm muted">${P.storms_used} storms used</div></div>
+  <div><span class="lab">Work at regular prices</span><div class="num" style="font-size:20px;font-weight:700">${money(P.work_value)}</div><div class="sm muted">plus ${money(P.extra_paid)} paid for extras</div></div>
+  <div><span class="lab">Crew pay on pass jobs</span><div class="num" style="font-size:20px;font-weight:700">${money(P.crew_pay)}</div><div class="sm muted">${P.revenue?'Left so far: '+money(P.revenue+P.extra_paid-P.crew_pay):''}</div></div></div>
+  <div class="sm muted">If the work at regular prices passes what the passes collected, the pass is too cheap for this winter.</div></section>
+ <div class="sm muted">Minutes per visit count from "I have arrived" to "Complete job", so they appear after the first jobs with this version.</div>`}
+async function searchCust(q){try{CUSTS=await api('/admin/customers'+(q&&q.trim()?'?q='+encodeURIComponent(q.trim()):''));render()}catch(e){toast(e.message)}}
+async function openCust(id){CUST={id,loading:true};render();try{CUST=await api('/admin/customers/'+id);render()}catch(e){CUST=null;toast(e.message);render()}}
+function viewCustomers(){
+ if(CUST&&CUST.loading)return '<div class="muted">Loading...</div>';
+ if(CUST){const c=CUST,st=c.stats,stName={pending:'Needs crew',confirmed:'Needs crew',assigned:'Assigned',en_route:'On the way',in_progress:'Working',completed:'Done',cancelled:'Cancelled'};
+  return `<div class="top"><div class="row"><button class="btn sm ghost" data-a="custback" aria-label="Back to customers">&larr;</button><div><h1>${esc(c.name)}</h1><div class="muted">${esc(c.phone||'No phone')}${c.email?' · '+esc(c.email):''}${c.lang==='es'?' · Spanish':''}</div></div></div></div>
+  <div class="grid g4 k"><div class="card kpi"><span class="lab">Jobs</span><span class="big num">${st.jobs}</span><span class="sm muted">${st.done} done, ${st.cancelled} cancelled</span></div>
+   <div class="card kpi"><span class="lab">Spent</span><span class="big num">${money(st.spent)}</span><span class="sm muted">on finished jobs</span></div>
+   <div class="card kpi"><span class="lab">Owes</span><span class="big num" style="${c.balance?'color:var(--crit)':''}">${money(c.balance)}</span><span class="sm muted">finished, not paid on site</span></div>
+   <div class="card kpi"><span class="lab">Rating given</span><span class="big num">${st.rating==null?'—':'&#9733; '+st.rating}</span><span class="sm muted">${st.issues} problem report${st.issues===1?'':'s'}</span></div></div>
+  <section class="card line"><h3>Notes</h3>
+   ${fld('For the operator (they see it on this customer\'s jobs): dog, gate code, where to put salt',`<textarea class="note" id="cnote" maxlength="500">${esc(c.notes.crew_note||'')}</textarea>`)}
+   ${fld('Private, only Admin: complaints, payment history',`<textarea class="note" id="pnote" maxlength="2000">${esc(c.notes.private_note||'')}</textarea>`)}
+   <button class="btn" data-a="custsave">Save notes</button></section>
+  ${c.passes.length?`<section class="card line"><h3>Passes</h3>${c.passes.map(p=>`<div class="li"><span>${p.type==='vip'?'VIP All-Access':'Snow Season'} · ${esc(p.season)}</span><span class="sm muted">${p.storms_used}/${p.storms_cap} storms · ${money(+p.price)} · ${esc(p.status)}</span></div>`).join('')}</section>`:''}
+  <section class="card line"><h3>History</h3><div class="tablew"><table><thead><tr><th>Date</th><th>Service</th><th>Status</th><th>Price</th><th>Payment</th><th>Rating</th><th>Report</th></tr></thead><tbody>
+   ${c.jobs.map(j=>`<tr><td>${new Date(j.created_at).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</td><td>${esc(SVN[j.svc]||j.svc_name||'')}${j.level&&j.svc==='snow'?' · '+esc(j.level):''}<div class="sm muted">${esc(j.address||'')}</div></td><td>${stName[j.status]||j.status}</td><td class="num">${money(+j.price||0)}</td>
+    <td>${j.pass_id?'Pass':j.pay_method==='onsite'?(j.pay_status==='unpaid'&&j.status==='completed'?`<span class="pill c">Not paid</span> <button class="btn sm ghost" data-a="custpaid" data-i="${j.id}">Mark paid</button>`:j.pay_status==='collected'?'Collected on site':j.pay_status==='paid'?'Paid':'On site'):'Card'}</td>
+    <td>${j.rating?'&#9733; '+j.rating:'—'}</td><td>${j.issue?`${esc(REASON[j.issue.reason]||j.issue.reason)} <span class="pill ${j.issue.status==='open'?'c':'g'}">${j.issue.status==='open'?'Open':'Resolved'}</span>${j.issue.status==='open'?` <button class="btn sm ghost" data-a="issuedone" data-i="${j.id}">Resolved</button>`:''}`:'—'}</td></tr>`).join('')||'<tr><td colspan="7" class="muted">No jobs yet.</td></tr>'}
+   </tbody></table></div></section>`}
+ return `<div class="top"><div><h1>Customers</h1><div class="muted">History, notes for the crew and anything owed</div></div></div>
+ <section class="card line"><form id="csf" class="row"><label class="sr" for="csq">Search</label><input id="csq" type="search" placeholder="Name or phone" style="flex:1"><button class="btn" type="submit">Search</button></form>
+  ${CUSTS?CUSTS.map(c=>`<div class="li"><div><b>${esc(c.name)}</b><div class="sm muted">${esc(c.phone||'')}</div></div><button class="btn sm ghost" data-a="custopen" data-i="${c.id}">Open</button></div>`).join('')||'<div class="muted">No customers found.</div>':'<div class="muted">Loading...</div>'}</section>`}
+let LFA=null;
+function leaflet(){
+ if(LFA)return LFA;
+ LFA=new Promise((ok,no)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(l);
+  const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';sc.onload=()=>ok(window.L);sc.onerror=()=>{LFA=null;no(new Error('map'))};document.head.appendChild(sc)});
+ return LFA}
+const MV={node:null,map:null,layer:null,drawn:''};
+const MCOL={dispatching:'#F2994A',assigned:'#FFFFFF',enroute:'#C6F432',working:'#5B8DEF'};
+async function loadMap(){try{MAPD=await api('/admin/map');MV.drawn='';render()}catch(e){toast(e.message)}}
+function viewMap(){
+ const D=MAPD;
+ const miss=D?D.jobs.filter(j=>j.lat==null):[];
+ return `<div class="top"><div><h1>Map</h1><div class="muted">Open jobs and the crew who are driving to one, to plan routes in a big storm</div></div><button class="btn ghost" data-a="maprefresh">Refresh</button></div>
+ <section class="card line"><div class="legend"><span><i style="background:#F2994A"></i>Needs crew</span><span><i style="background:#fff"></i>Assigned</span><span><i style="background:#C6F432"></i>On the way</span><span><i style="background:#5B8DEF"></i>Working</span><span><i style="background:#0B0B0B"></i>Operator driving</span></div>
+  ${D?(D.jobs.length?'<div class="amap" id="amap-slot"></div>':'<div class="muted">No open jobs.</div>'):'<div class="muted">Loading...</div>'}
+  ${miss.length?`<div class="sm muted">${miss.length} address${miss.length>1?'es are':' is'} not on the map yet: ${miss.map(j=>esc(j.address||'')).join('; ')}. They get placed on the next refresh.</div>`:''}</section>`}
+function placeMap(){
+ const slot=document.getElementById('amap-slot');if(!slot||!MAPD)return;
+ if(!MV.node)MV.node=document.createElement('div');
+ slot.appendChild(MV.node);
+ leaflet().then(L=>{
+  if(!MV.map){MV.map=L.map(MV.node,{scrollWheelZoom:false});MV.map.attributionControl.setPrefix('Leaflet');L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(MV.map)}
+  MV.map.invalidateSize();
+  const sig=JSON.stringify(MAPD);if(MV.drawn===sig)return;MV.drawn=sig;
+  if(MV.layer)MV.layer.remove();MV.layer=L.layerGroup().addTo(MV.map);
+  const pts=[];
+  MAPD.jobs.filter(j=>j.lat!=null).forEach(j=>{const st=ST_MAP[j.status]||'dispatching';pts.push([j.lat,j.lng]);
+   L.circleMarker([j.lat,j.lng],{radius:9,color:'#0B0B0B',weight:2,fillColor:MCOL[st]||'#fff',fillOpacity:1}).bindPopup(`<b>${esc(SVN[j.svc]||j.svc||'Job')}${j.level&&j.svc==='snow'?' · '+esc(j.level):''}</b><br>${esc(j.address||'')}, ${esc(j.zone||'')}<br>${esc((STATUS[st]||['Open'])[0])}${j.crew?' · '+esc(j.crew):''}`).addTo(MV.layer)});
+  (MAPD.crew||[]).forEach(c=>{pts.push([c.lat,c.lng]);L.circleMarker([c.lat,c.lng],{radius:7,color:'#C6F432',weight:3,fillColor:'#0B0B0B',fillOpacity:1}).bindPopup(esc(c.name)+' (driving)').addTo(MV.layer)});
+  if(pts.length)MV.map.fitBounds(pts,{padding:[30,30],maxZoom:15});
+ }).catch(()=>{slot.innerHTML='<div class="muted" style="padding:16px">The map could not load. Check your connection.</div>'})}
 function viewServices(){
  const C=S.cfg;
  return `<div class="top"><div><h1>Services</h1><div class="muted">Turn services on or off and set base prices</div></div></div>
@@ -472,18 +616,34 @@ function render(){
  if(!auth){root.innerHTML=viewAuth();return}
  const nb=S.jobs.filter(j=>j.status==='dispatching').length;
  if(LIVE&&!LOADED){root.innerHTML=`<main class="wel"><div class="logo">TAZK<i>!</i><small>Admin</small></div><div class="muted">${ui.loadErr?esc(ui.loadErr):'Loading your operation...'}</div>${ui.loadErr?'<button class="btn" data-a="retry">Try again</button><button class="btn ghost" data-a="signout">Sign out</button>':''}</main>`;return}
- const tabs=[['home','Overview','home'],['dispatch','Dispatch','board'],['storm','Storm','snow'],['crew','Crew','users'],['pass','Season Pass','ticket'],['services','Services','tune']];
- const v={home:viewHome,dispatch:viewDispatch,storm:viewStorm,crew:viewCrew,pass:viewPass,services:viewServices}[ui.tab]();
+ const tabs=LIVE?[['home','Overview','home'],['dispatch','Dispatch','board'],['map','Map','pin'],['storm','Storm','snow'],['crew','Crew','users'],['pay','Crew pay','cash'],['customers','Customers','card'],['reports','Reports','chart'],['pass','Season Pass','ticket'],['services','Services','tune']]
+  :[['home','Overview','home'],['dispatch','Dispatch','board'],['storm','Storm','snow'],['crew','Crew','users'],['pass','Season Pass','ticket'],['services','Services','tune']];
+ const v={home:viewHome,dispatch:viewDispatch,storm:viewStorm,crew:viewCrew,pass:viewPass,services:viewServices,map:viewMap,pay:viewPay,customers:viewCustomers,reports:viewReports}[ui.tab]();
  root.innerHTML=`<div class="shell"><aside class="side"><div class="logo">TAZK<i>!</i><small>Admin</small></div>
   <nav class="nav" aria-label="Main">${tabs.map(t=>`<button data-a="tab" data-t="${t[0]}" ${ui.tab===t[0]?'aria-current="page"':''}>${ic(t[2])}${t[1]}${t[0]==='dispatch'&&nb?`<span class="badge">${nb}</span>`:''}</button>`).join('')}</nav>
   <div class="side-foot" style="margin-top:auto"><button class="btn ghost sm" data-a="signout">${ic('out',16)} Sign out</button></div></aside>
   <main class="main">${LIVE&&ui.loadErr?`<div class="alert bad" role="alert">${esc(ui.loadErr)}</div>`:''}${v}</main></div>${LIVE?bellHtml():''}${ui.toast?`<div class="toast" role="status">${esc(ui.toast)}</div>`:''}`;
+ if(LIVE&&ui.tab==='map')placeMap();
 }
 let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{ui.toast='';render()},2600)};
 
 /* ---------- Actions ---------- */
 const A={
- tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0);if(LIVE&&a.t==='pass'&&(!S.custAt||Date.now()-S.custAt>120000))loadCustomers()},
+ tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0);if(LIVE&&a.t==='pass'&&(!S.custAt||Date.now()-S.custAt>120000))loadCustomers();
+  if(LIVE&&a.t==='pay')loadPay(PAYW&&PAYW.start);if(LIVE&&a.t==='crew'&&!PAYW)loadPay();if(LIVE&&a.t==='reports')loadReports();if(LIVE&&a.t==='map')loadMap();if(LIVE&&a.t==='customers'&&!CUSTS)searchCust('')},
+ custopen:a=>{ui.tab='customers';render();window.scrollTo(0,0);openCust(a.i)},
+ custback:()=>{CUST=null;render()},
+ custsave:()=>{if(!CUST)return;const cn=document.getElementById('cnote'),pn=document.getElementById('pnote');
+  act(()=>api('/admin/customers/'+CUST.id+'/notes',{method:'PUT',body:{crew_note:cn?cn.value:'',private_note:pn?pn.value:''}}).then(()=>openCust(CUST.id)),'Notes saved. The operator sees the crew note on this customer\'s jobs.')},
+ custpaid:a=>{act(()=>api('/admin/requests/'+a.i+'/paid',{method:'POST',body:{pay_status:'paid'}}).then(()=>openCust(CUST.id)),'Marked as paid')},
+ custsearch:()=>{const i=document.getElementById('csq');searchCust(i?i.value:'')},
+ jobopen:a=>{if(ui.job&&ui.job.id===a.i){ui.job=null;render();return}ui.job={id:a.i,d:null};render();api('/admin/requests/'+a.i).then(d=>{if(ui.job&&ui.job.id===a.i){ui.job.d=d;render()}}).catch(e=>toast(e.message))},
+ issuedone:a=>{act(()=>api('/admin/issues/'+a.i,{method:'PATCH',body:{status:'resolved'}}).then(()=>{if(ui.job&&ui.job.id===a.i)A.jobopen({i:a.i});if(CUST)openCust(CUST.id)}),'Report marked as resolved')},
+ askcrew:()=>{act(async()=>{const r=await api('/admin/availability/ask',{method:'POST'});toast(r.asked?'Asked '+r.asked+' crew member'+(r.asked>1?'s':''):'Everyone already answered')})},
+ payweek:a=>{loadPay(a.v)},
+ paycsv:()=>payCsv(),
+ payopen:a=>{ui.payOpen=ui.payOpen===a.i?null:a.i;render()},
+ maprefresh:()=>loadMap(),
  filter:a=>{ui.filter=a.v;render()},
  verify:a=>{const c=S.crew.find(x=>x.id===a.i);if(!c)return;const to=!c.verified;c.verified=to;render();act(()=>api('/admin/crew/'+c.id+'/verify',{method:'POST',body:{verified:to}}),to?c.n+' is now shown to customers with the verified check':'Verification removed for '+c.n)},
  bell:()=>{ui.bellOpen=!ui.bellOpen;if(ui.bellOpen){UNREAD=0;ui.banner=null;stopFlash()}ac();render()},
@@ -543,6 +703,9 @@ const C={
  capsnow:t=>{S.cfg.capacity.snow=Math.max(1,Math.round(num(t.value,1)));render();pushCfg()},capother:t=>{S.cfg.capacity.other=Math.max(1,Math.round(num(t.value,1)));render();pushCfg()},
  npc:t=>{ui.np.cid=t.value;render()},npt:t=>{ui.np.type=t.value;render()},
  base:t=>{const v=num(t.value,0);S.cfg.services[t.dataset.k].base=v;save();if(LIVE){const id=S.svcIds[t.dataset.k];if(id)act(()=>api('/admin/services/'+id,{method:'PATCH',body:{base_price:v}}),'Base price saved');return}render()},
+ share:t=>{S.cfg.pay.crewShare=Math.min(1,num(t.value,0)/100);render();pushCfg()},
+ minv:t=>{S.cfg.pay.minPerVisit=num(t.value,0);render();pushCfg()},
+ hourly:t=>{S.cfg.pay.hourly=num(t.value,0);render();pushCfg();setTimeout(()=>loadPay(PAYW&&PAYW.start),1500)},
  rasap:t=>{S.cfg.rush.asap=num(t.value,0)/100;save();render();pushCfg()},rtoday:t=>{S.cfg.rush.today=num(t.value,0)/100;save();render();pushCfg()}
 };
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t||!auth&&t.dataset.a!=='x')return;const f=A[t.dataset.a];if(f)f(t.dataset)});
@@ -550,6 +713,7 @@ document.addEventListener('change',e=>{const t=e.target;if(!t.dataset||!t.datase
 document.addEventListener('input',e=>{const t=e.target;if(t.dataset&&(t.dataset.i==='ph'||t.dataset.i==='email'||t.dataset.i==='pw'))ui.au[t.dataset.i]=t.value;
 });
 document.addEventListener('click',e=>{ac();if(ui.bellOpen&&!e.target.closest('.npanel,[data-a=bell]')){ui.bellOpen=false;render()}},true);
+document.addEventListener('submit',e=>{if(e.target.id==='csf'){e.preventDefault();A.custsearch()}});
 document.addEventListener('submit',async e=>{if(e.target.id!=='auf')return;e.preventDefault();
  if(LIVE){const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase(),pw=au.pw||'';
   if(!/^\S+@\S+\.\S+$/.test(em)||pw.length<8){au.err='Enter your admin email and password.';render();return}
