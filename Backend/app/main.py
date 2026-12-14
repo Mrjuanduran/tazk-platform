@@ -340,19 +340,84 @@ def get_config(force=False):
 
 
 def validate_config(c: dict):
-    """Light sanity checks so a typo in the admin can not break pricing."""
-    s = c.get("snow", {})
-    for t in s.get("tiers", []):
-        if not (0 < float(t["mult"]) <= 10 and float(t["max"]) > 0):
-            raise HTTPException(400, "Invalid storm tier")
-    for k, lv in s.get("levels", {}).items():
-        if not (0 < float(lv["mult"]) <= 10):
-            raise HTTPException(400, "Invalid level multiplier for " + k)
-    if "cap" in s and not (1 <= float(s["cap"]) <= 10):
-        raise HTTPException(400, "Invalid price cap")
-    for k, v in c.get("rush", {}).items():
-        if not (0 <= float(v) <= 2):
-            raise HTTPException(400, "Invalid rush surcharge")
+    """Checks every setting the apps read, so a typo in Admin can not break prices or crash quotes.
+    Each problem names the setting, so the admin knows what to fix."""
+    def bad(msg):
+        raise HTTPException(status_code=400, detail="Setting not saved: " + msg)
+
+    def num(v, lo, hi, name):
+        if isinstance(v, bool) or not isinstance(v, (int, float)):
+            bad(f"{name} must be a number")
+        if not (lo <= float(v) <= hi):
+            bad(f"{name} must be between {lo:g} and {hi:g}")
+        return float(v)
+
+    def flag(v, name):
+        if not isinstance(v, bool):
+            bad(f"{name} must be on or off")
+
+    flag(c.get("payOnSite"), "Pay on site")
+    flag(c.get("cardEnabled"), "Card payments")
+    if not (c.get("payOnSite") or c.get("cardEnabled")):
+        bad("at least one way to pay must be on")
+    num(c.get("snowWindowHours"), 1, 48, "Snow window (hours)")
+    zones = c.get("zones")
+    if not isinstance(zones, list) or not 1 <= len(zones) <= 40 or not all(isinstance(z, str) and 1 <= len(z.strip()) <= 60 for z in zones):
+        bad("service area needs 1 to 40 city names")
+    rush = c.get("rush") or {}
+    for k in ("asap", "today", "tomorrow", "date"):
+        num(rush.get(k, 0), 0, 2, f"Rush fee {k}")
+    if num(rush.get("asap", 0), 0, 2, "Rush fee asap") < num(rush.get("today", 0), 0, 2, "Rush fee today"):
+        bad("the ASAP fee can not be lower than the Today fee")
+    s = c.get("snow") or {}
+    flag(s.get("on", True), "Snow removal")
+    tiers = s.get("tiers")
+    if not isinstance(tiers, list) or not 1 <= len(tiers) <= 8:
+        bad("storm pricing needs 1 to 8 tiers")
+    last = 0.0
+    for i, tr in enumerate(tiers):
+        if not isinstance(tr, dict) or not str(tr.get("label", "")).strip():
+            bad(f"storm tier {i + 1} needs a name")
+        mx = num(tr.get("max"), 0.01, 999, f"storm tier {i + 1} inches")
+        num(tr.get("mult"), 0.1, 10, f"storm tier {i + 1} multiplier")
+        if mx <= last:
+            bad("storm tiers must go from fewer inches to more inches")
+        last = mx
+    levels = s.get("levels") or {}
+    for k in ("standard", "active", "vip"):
+        lv = levels.get(k)
+        if not isinstance(lv, dict):
+            bad(f"service level {k} is missing")
+        num(lv.get("mult"), 0.1, 10, f"{k} level multiplier")
+        if not isinstance(lv.get("visits"), list) or not 1 <= len(lv["visits"]) <= 5:
+            bad(f"{k} level needs 1 to 5 visits")
+    num(s.get("cap"), 1, 10, "Price cap")
+    num(s.get("afterHours"), 1, 72, "Hours after a storm")
+    num(s.get("minTrace"), 0, 2, "Smallest snowfall counted")
+    num(s.get("alertIn"), 0, 24, "Inches for the snow alert")
+    num(s.get("passCountsAt"), 0, 24, "Inches before a storm uses a pass")
+    ps = c.get("pass") or {}
+    for k in ("season", "vip"):
+        pk = ps.get(k)
+        if not isinstance(pk, dict):
+            bad(f"{k} pass is missing")
+        num(pk.get("price"), 0, 10000, f"{k} pass price")
+        num(pk.get("storms"), 1, 100, f"{k} pass storms")
+        num(pk.get("extrasOff"), 0, 1, f"{k} pass discount on extras")
+        if pk.get("level") not in levels:
+            bad(f"{k} pass level must be standard, active or vip")
+    num(ps.get("pilotSlots"), 0, 10000, "Pilot slots")
+    num(ps.get("costPerVisit"), 0, 1000, "Cost per visit")
+    flag(ps.get("soldOut", False), "Passes sold out")
+    cap = c.get("capacity") or {}
+    flag(cap.get("enabled", False), "Capacity limit")
+    num(cap.get("snow", 25), 1, 10000, "Snow capacity")
+    num(cap.get("other", 8), 1, 10000, "Other capacity")
+    for slug, cat in (c.get("catalog") or {}).items():
+        for k, v in (cat.get("sizes") or {}).items():
+            num(v, 0.1, 20, f"{slug} size {k}")
+        for k, v in (cat.get("addons") or {}).items():
+            num(v, 0, 5000, f"{slug} add-on {k}")
 
 
 # --------------------------------------------------
@@ -689,6 +754,46 @@ def safe_storm(cfg, hours=None):
         return dict(NO_STORM)
 
 
+OPTION_KEYS = {"size", "addons", "batch", "pets"}
+PETS = {"", "none", "dog", "cat", "both", "other"}
+
+
+def clean_options(options):
+    """Booking options come from the app: only known keys, short values, a few add-ons. Anything else is refused,
+    so nobody can store large or odd data in a booking."""
+    o = options or {}
+    if not isinstance(o, dict) or set(o) - OPTION_KEYS:
+        raise HTTPException(status_code=400, detail="Unknown booking option")
+    out = {}
+    if o.get("size") is not None:
+        if not isinstance(o["size"], str) or len(o["size"]) > 20:
+            raise HTTPException(status_code=400, detail="Invalid size")
+        out["size"] = o["size"]
+    add = o.get("addons") or {}
+    if not isinstance(add, dict) or len(add) > 10:
+        raise HTTPException(status_code=400, detail="Too many add-ons")
+    clean_add = {}
+    for k, v in add.items():
+        if not isinstance(k, str) or len(k) > 20:
+            raise HTTPException(status_code=400, detail="Invalid add-on")
+        if isinstance(v, bool):
+            v = 1 if v else 0
+        if not isinstance(v, int) or not 0 <= v <= 6:
+            raise HTTPException(status_code=400, detail="Invalid add-on amount")
+        if v:
+            clean_add[k] = v
+    out["addons"] = clean_add
+    if o.get("batch") is not None:
+        if not isinstance(o["batch"], str) or len(o["batch"]) > 40:
+            raise HTTPException(status_code=400, detail="Invalid order id")
+        out["batch"] = o["batch"]
+    if o.get("pets") is not None:
+        if o["pets"] not in PETS:
+            raise HTTPException(status_code=400, detail="Invalid pets answer")
+        out["pets"] = o["pets"]
+    return out
+
+
 def build_quote(user, body_slug, base, level, when_mode, options, use_pass):
     cfg = get_config()
     ctx = safe_storm(cfg) if body_slug == "snow" else dict(NO_STORM)
@@ -731,6 +836,7 @@ def is_full(slug):
 @app.post("/quote")
 def quote_route(body: QuoteBody, user=Depends(get_user)):
     svc = load_service(slug=body.service_slug)
+    body.options = clean_options(body.options)
     when_mode = "next_storm" if body.service_slug == "snow" else normalize_when(body.when_mode, body.requested_at)[0]
     q, ctx, p = build_quote(user, body.service_slug, svc["base_price"] or 0, body.level, when_mode, body.options, body.use_pass)
     return {"quote": q, "storm": ctx, "pass_applied": bool(p), "capacity_full": is_full(body.service_slug)}
@@ -752,6 +858,7 @@ def capacity(user=Depends(get_user)):
 @app.post("/waitlist", status_code=201)
 def join_waitlist(body: WaitlistBody, user=Depends(get_user)):
     require_role(user, ["customer"])
+    body.options = clean_options(body.options)
     if body.kind == "service":
         if not body.service_slug:
             raise HTTPException(status_code=400, detail="Pick a service")
@@ -849,8 +956,11 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
         raise HTTPException(status_code=400, detail="Pay on site is not available right now")
     if body.pay_method == "card" and not cfg.get("cardEnabled"):
         raise HTTPException(status_code=400, detail="Card payments open soon. Choose pay on site")
-    if body.zone and body.zone not in cfg["zones"]:
+    if not body.zone:
+        raise HTTPException(status_code=400, detail="Choose your city")
+    if body.zone not in cfg["zones"]:
         raise HTTPException(status_code=400, detail="We are not in that city yet")
+    body.options = clean_options(body.options)
     check_booking_limits(user["id"])
     try:
         svc = load_service(body.service_id, body.service_slug)
@@ -1421,11 +1531,38 @@ def crew_verify(crew_id: str, body: VerifyBody, user=Depends(get_user)):
     return {"status": "ok", "verified": body.verified}
 
 
+class TurnInBody(BaseModel):
+    amount: Optional[float] = Field(default=None, gt=0, le=100000)   # leave empty to turn in everything owed
+    note: Optional[str] = Field(default=None, max_length=200)
+
+
 @app.post("/admin/crew/{crew_id}/turn-in")
-def crew_turn_in(crew_id: str, user=Depends(get_user)):
+def crew_turn_in(crew_id: str, body: Optional[TurnInBody] = None, user=Depends(get_user)):
+    """Records cash an operator handed to TAZK, in the cash history (sql/005), and lowers what they owe."""
     require_role(user, ["admin"])
-    db.table("crew_status").update({"cash_owed": 0}).eq("user_id", crew_id).execute()
-    return {"status": "ok"}
+    body = body or TurnInBody()
+    try:
+        res = db.rpc("turn_in_cash", {"p_crew_user_id": crew_id, "p_by": user["id"], "p_amount": body.amount, "p_note": body.note}).execute().data
+    except Exception as e:
+        fail("TURN_IN_ERROR", e, "Could not record the turn-in")
+    if not isinstance(res, dict) or not res.get("ok"):
+        reason = res.get("reason") if isinstance(res, dict) else None
+        if reason == "bad_amount":
+            raise HTTPException(status_code=400, detail=f"They owe ${float(res.get('owed') or 0):,.2f}. Enter that amount or less.")
+        raise HTTPException(status_code=409, detail="This operator does not owe any cash")
+    return {"status": "ok", "amount": res["amount"], "balance": res["balance"]}
+
+
+@app.get("/admin/crew/{crew_id}/cash")
+def crew_cash_history(crew_id: str, user=Depends(get_user)):
+    """Last 50 cash movements for one operator: collected on site and turned in."""
+    require_role(user, ["admin"])
+    rows = db.table("cash_ledger").select("kind,amount,balance_after,by_user,note,created_at").eq("crew_user_id", crew_id).order("created_at", desc=True).limit(50).execute().data or []
+    names = {}
+    ids = list({r["by_user"] for r in rows if r.get("by_user")})
+    if ids:
+        names = {p["id"]: p.get("full_name") or "Admin" for p in (db.table("profiles").select("id,full_name").in_("id", ids).execute().data or [])}
+    return [{**r, "by": names.get(r.get("by_user"))} for r in rows]
 
 
 @app.get("/admin/applications")
