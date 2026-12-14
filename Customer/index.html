@@ -470,7 +470,8 @@ const savePending=p=>{try{p?localStorage.setItem(PKEY,JSON.stringify(Object.assi
 (()=>{try{const h=new URLSearchParams((location.hash||'').slice(1));
  const ho=new URLSearchParams(location.search).get('handoff');
  if(h.get('access_token')){
-  if(ho)HANDOFF={code:ho,access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000},FROM_LINK='handoff';
+  const mine=(()=>{try{const p=JSON.parse(localStorage.getItem(PKEY)||'null');return p&&p.handoff===ho}catch(e){return false}})();
+  if(ho&&!mine)HANDOFF={code:ho,access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000},FROM_LINK='handoff';
   else{SES={access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000};saveSes();FROM_LINK='ok'}}
  else if(h.get('error')||h.get('error_description'))FROM_LINK='error';
  if(FROM_LINK)history.replaceState(null,'',location.pathname)}catch(e){}})();
@@ -927,7 +928,7 @@ function viewLogin(){
  const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
  const back=`<div class="row" style="padding-top:max(16px,env(safe-area-inset-top,0px))"><button class="x" data-a="${code?'lchange':'lback'}" aria-label="Back">${ic('back',20)}</button></div>`;
  if(code)return `<div class="wel">${back}
-  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">${LOGIN_CODE?`We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.`:`We sent a sign-in link to <b>${esc(au.email)}</b>. Open the email on this phone and tap <b>Sign in</b>.${au.handoff?' Then come back to this app: it signs you in by itself.':(forBook?' Your quote will be waiting here.':'')}`}</div></div>
+  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">${LOGIN_CODE?`We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.`:`We sent a sign-in link to <b>${esc(au.email)}</b>. Open the email on this phone and tap <b>Sign in</b>.${au.handoff?' Then come back here: it signs you in by itself'+(forBook?', with your quote ready.':'.'):(forBook?' Your quote will be waiting here.':'')}`}</div></div>
   ${LOGIN_CODE?'':`<div class="card line"><div class="sm muted">Do not see it? Check spam or promotions. The link works once and expires in 1 hour.</div></div>${err}`}
   ${!LOGIN_CODE?'':`<form data-form="auth" data-act="lverify" class="col" novalidate>
    <label class="sr" for="lcode">Code</label><input type="text" id="lcode" class="otp" data-i="lCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code" value="${esc(au.code)}">
@@ -1457,10 +1458,11 @@ function viewHandoff(){
  const s=ui.handoff||'sending';
  if(s==='sending')return `<div class="wel"><div class="col" style="gap:6px;padding-top:40px"><h1>Signing you in...</h1><div class="muted">One moment.</div></div></div>`;
  if(s==='done')return `<div class="wel"><div class="col" style="gap:10px;padding-top:40px"><h1>You are signed in</h1>
-  <div class="muted">Go back to the <b>TAZK app on your Home Screen</b>. It opens signed in within a few seconds, with your quote ready.</div>
-  <div class="sm muted">You can close this page.</div></div></div>`;
+  <div class="muted">Go back to <b>TAZK where you started</b>: the app on your Home Screen or the browser tab you used. It signs you in within a few seconds, with your quote ready.</div>
+  <div class="sm muted">You can close this page.</div></div>
+  <button class="linkb" data-a="hohere">Or continue here instead</button></div>`;
  return `<div class="wel"><div class="col" style="gap:10px;padding-top:40px"><h1>Almost there</h1>
-  <div class="muted">We could not pass the sign-in to the TAZK app on your Home Screen. You can continue here in the browser instead.</div></div>
+  <div class="muted">We could not pass the sign-in back to where you started. You can continue here instead.</div></div>
   <button class="btn" data-a="hohere">Continue in this browser</button></div>`;
 }
 async function afterSignIn(email,next,autoBook){
@@ -1613,14 +1615,16 @@ const H={
   au.err='';au.code='';au.step='code';render();focusSoon('#aucode')},
  auverify:()=>verifyCode(),
  auback:()=>{ui.au.step='welcome';ui.au.err='';render()},
-hohere:async()=>{if(!HANDOFF)return;SES={access:HANDOFF.access,refresh:HANDOFF.refresh,exp:HANDOFF.exp};saveSes();HANDOFF=null;const p=readPending();
+hohere:async()=>{if(!HANDOFF)return;
+  if(ui.handoff==='done'){try{const r=await fetch(API_URL+'/auth/handoff/'+encodeURIComponent(HANDOFF.code));if(!r.ok){toast('You are already signed in where you started.');return}}catch(e){toast('Check your connection and try again.');return}}
+  SES={access:HANDOFF.access,refresh:HANDOFF.refresh,exp:HANDOFF.exp};saveSes();HANDOFF=null;const p=readPending();
   if(p&&p.draft)ui.draft=Object.assign(newDraft(),p.draft);await afterSignIn(p&&p.email,p&&p.next,false)},
 lback:()=>{stopHandoffPoll();ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginFrom||'home';render();window.scrollTo(0,0)},
  lchange:()=>{const au=ui.au;au.lstep='email';au.code='';au.err='';render();focusSoon('#lem')},
  lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase();
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();focusSoon('#lem');return}
   au.busy=true;au.err='';render();
-  try{const ho=(!LOGIN_CODE&&isStandalone())?(au.handoff||newHandoffCode()):null;au.handoff=ho;
+  try{const ho=!LOGIN_CODE?(au.handoff||newHandoffCode()):null;au.handoff=ho;
    savePending({next:ui.loginNext,email:em,draft:ui.draft,handoff:ho});
    await sbAuth('otp?redirect_to='+encodeURIComponent(linkBack(ho)),{email:em,create_user:true});au.email=em;if(ho)startHandoffPoll(ho);au.lstep='code';au.code='';au.busy=false;render();focusSoon('#lcode')}
   catch(e){au.busy=false;au.err=/rate|too many|seconds/i.test(e.message)?'Too many codes requested. Wait a minute and try again.':e.message;render()}},
