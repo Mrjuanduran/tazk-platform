@@ -1,6 +1,7 @@
 """TAZK pricing and storm logic. Pure functions plus a cached Open-Meteo forecast.
 Everything that touches money lives here, on the server, so a customer can never choose or fake the numbers."""
 import os
+import re
 import time
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
@@ -63,28 +64,98 @@ def deep_merge(base, extra):
 
 
 # ---------------- Forecast ----------------
-_cache = {"t": 0.0, "hours": None}
+# National Weather Service (api.weather.gov): free for any use, including commercial. It asks for a
+# User-Agent that says who is calling; set NWS_USER_AGENT in Render, e.g. "TAZK (you@yourmail.com)".
+NWS_UA = os.getenv("NWS_USER_AGENT", "TAZK snow service (tazk-api.onrender.com)").strip()
+_cache = {"t": 0.0, "hours": None, "hist": {}, "grid": os.getenv("NWS_GRID_URL", "").strip() or None}
+
+_MM = {"wmoUnit:mm": 1 / 25.4, "wmoUnit:cm": 1 / 2.54, "wmoUnit:m": 1000 / 25.4, "wmoUnit:in": 1.0}
+
+
+def _duration_hours(s):
+    """ISO 8601 duration as NWS writes it (PT1H, PT6H, P1D, P1DT6H) -> whole hours, at least 1."""
+    m = re.fullmatch(r"P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?", s or "")
+    if not m:
+        return 1
+    d, h, mi = (int(x or 0) for x in m.groups())
+    return max(1, d * 24 + h + (1 if mi else 0))
+
+
+def parse_nws_snow(grid_json):
+    """NWS gridpoint JSON -> {local hour (naive, Chicago): inches}. Each period's total is spread evenly over its hours."""
+    snow = grid_json["properties"]["snowfallAmount"]
+    k = _MM.get(snow.get("uom", "wmoUnit:mm"), 1 / 25.4)
+    out = {}
+    for v in snow.get("values", []):
+        start_s, _, dur = v["validTime"].partition("/")
+        start = datetime.fromisoformat(start_s).astimezone(CHI).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+        n = _duration_hours(dur)
+        per = float(v.get("value") or 0) * k / n
+        for i in range(n):
+            t = start + timedelta(hours=i)
+            out[t] = out.get(t, 0.0) + per
+    return out
+
+
+def _nws_get(client, url):
+    last = None
+    for _ in range(3):   # the gridpoint service returns an occasional 500/503; a retry usually works
+        try:
+            r = client.get(url, headers={"User-Agent": NWS_UA, "Accept": "application/geo+json"})
+            if r.status_code < 500:
+                r.raise_for_status()
+                return r.json()
+            last = RuntimeError(f"NWS {r.status_code}")
+        except Exception as e:
+            last = e
+        time.sleep(1.5)
+    raise last
 
 
 def fetch_hours(force=False):
-    """Hourly snowfall in inches: list of (aware datetime, inches). Cached 15 min, stale up to 6 h if the API fails."""
+    """Hourly snowfall in inches: list of (aware datetime, inches), from 24 h ago to 3 days ahead.
+    Cached 15 min, stale up to 6 h if NWS fails. NWS only forecasts ahead, so the past hours come from what
+    earlier fetches saw (kept in memory) plus any extra history the caller merges in (see main.hours_now)."""
     import httpx  # lazy, so pricing can be unit tested without it
     age = time.time() - _cache["t"]
     if not force and _cache["hours"] is not None and age < 900:
         return _cache["hours"]
     try:
-        r = httpx.get("https://api.open-meteo.com/v1/forecast", timeout=10.0, params={
-            "latitude": LAT, "longitude": LON, "hourly": "snowfall", "precipitation_unit": "inch",
-            "timezone": "America/Chicago", "past_hours": 24, "forecast_days": 3})
-        r.raise_for_status()
-        h = r.json()["hourly"]
-        hours = [(datetime.fromisoformat(t).replace(tzinfo=CHI), float(s or 0)) for t, s in zip(h["time"], h["snowfall"])]
+        with httpx.Client(timeout=12.0, follow_redirects=True) as c:
+            if not _cache["grid"]:
+                _cache["grid"] = _nws_get(c, f"https://api.weather.gov/points/{LAT:.4f},{LON:.4f}")["properties"]["forecastGridData"]
+            ahead = parse_nws_snow(_nws_get(c, _cache["grid"]))
+        now = datetime.now(CHI).replace(minute=0, second=0, microsecond=0, tzinfo=None)
+        hist = _cache["hist"]
+        for t, s in ahead.items():
+            hist[t] = s                      # newest forecast wins for every hour it covers
+        lo, hi = now - timedelta(hours=24), now + timedelta(hours=72)
+        for t in [t for t in hist if t < lo - timedelta(hours=6)]:
+            del hist[t]
+        hours = [(t.replace(tzinfo=CHI), hist.get(t, 0.0)) for t in (lo + timedelta(hours=i) for i in range(97)) if t <= hi]
         _cache.update(t=time.time(), hours=hours)
         return hours
-    except Exception:
+    except Exception as e:
+        print(f"TAZK_FORECAST_ERROR: {type(e).__name__}: {e}", flush=True)
         if _cache["hours"] is not None and age < 6 * 3600:
             return _cache["hours"]
         return None
+
+
+def forecast_payload(hours):
+    """The shape the customer app already reads: hourly times and inches plus 3 daily totals, Chicago time."""
+    if not hours:
+        return {"ok": False}
+    today = datetime.now(CHI).date()
+    days = [(today + timedelta(days=i)).isoformat() for i in range(3)]
+    sums = {d: 0.0 for d in days}
+    ht, hs = [], []
+    for t, s in hours:
+        ht.append(t.strftime("%Y-%m-%dT%H:00"))
+        hs.append(round(s, 2))
+        if t.date().isoformat() in sums:
+            sums[t.date().isoformat()] += s
+    return {"ok": True, "source": "NWS", "days": days, "d": [round(sums[d], 2) for d in days], "ht": ht, "hs": hs}
 
 
 def build_events(hours, min_trace):

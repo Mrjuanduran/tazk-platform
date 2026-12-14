@@ -449,6 +449,12 @@ def storm(user=Depends(get_user_optional)):
     return safe_storm(get_config())
 
 
+@app.get("/forecast")
+def forecast(user=Depends(get_user_optional)):
+    """Hourly snow for the last 24 h and the next 3 days, from the same source that sets the prices."""
+    return pr.forecast_payload(hours_now())
+
+
 # --------------------------------------------------
 # SERVICES
 # --------------------------------------------------
@@ -509,9 +515,52 @@ def _find_pass(customer_id, level, storm_key):
 NO_STORM = {"active": False, "phase": "none", "inches": 0.0, "hours_to": None, "tier": None, "mult": 1.0, "key": None, "forecast_ok": False}
 
 
-def safe_storm(cfg):
+_HN = {"t": 0.0, "v": None}
+
+
+def hours_now(force=False):
+    """Cached 60 s: /storm and /quote are called often and the storm_events lookup does not need to repeat."""
+    if not force and _HN["v"] is not None and time.time() - _HN["t"] < 60:
+        return _HN["v"]
+    _HN["v"] = _hours_now(force)
+    _HN["t"] = time.time()
+    return _HN["v"]
+
+
+def _hours_now(force=False):
+    """NWS hourly forecast, plus the hours of recent storms saved in storm_events.
+    NWS does not report the past, and Render may restart, so a storm that just ended is rebuilt from the table.
+    That keeps the 'after the storm' window (and its pricing) working after a restart."""
+    hours = pr.fetch_hours(force=force)
+    if hours is None:
+        return None
     try:
-        return pr.storm_ctx(cfg)
+        since = (datetime.now(timezone.utc) - timedelta(hours=30)).isoformat()
+        rows = db.table("storm_events").select("starts_at,ends_at,inches").gte("ends_at", since).execute().data or []
+    except Exception as e:
+        print(f"TAZK_STORM_HISTORY_ERROR: {type(e).__name__}: {e}", flush=True)
+        return hours
+    now = datetime.now(pr.CHI)
+    extra = {}
+    for r in rows:
+        try:
+            s = datetime.fromisoformat(r["starts_at"]).astimezone(pr.CHI)
+            e = datetime.fromisoformat(r["ends_at"]).astimezone(pr.CHI)
+        except Exception:
+            continue
+        n = max(1, int((e - s).total_seconds() // 3600))
+        for i in range(n):
+            h = (s + timedelta(hours=i)).replace(minute=0, second=0, microsecond=0)
+            if h < now:
+                extra[h] = float(r.get("inches") or 0) / n
+    if not extra:
+        return hours
+    return [(t, s if s > 0 else extra.get(t, 0.0)) for t, s in hours]
+
+
+def safe_storm(cfg, hours=None):
+    try:
+        return pr.storm_ctx(cfg, hours=hours if hours is not None else hours_now())
     except Exception as e:   # if the forecast breaks we price at the base rate, like when there is no snow
         print(f"TAZK_STORM_ERROR: {type(e).__name__}: {e}", flush=True)
         return dict(NO_STORM)
@@ -1222,7 +1271,7 @@ def admin_overview(user=Depends(get_user)):
         "open_jobs": len(open_jobs),
         "needs_crew": sum(1 for j in open_jobs if j["status"] in ("pending", "confirmed")),
         "revenue_today": sum(float(j["price"] or 0) for j in jobs if j["status"] == "completed" and (j["completed_at"] or "")[:10] == today),
-        "storm": pr.storm_ctx(get_config()),
+        "storm": safe_storm(get_config()),
     }
 
 
@@ -1290,7 +1339,7 @@ def admin_dashboard(user=Depends(get_user)):
                        "zone": w.get("zone") or "", "status": w["status"], "created_at": w["created_at"]})
     except Exception as e:   # before sql/008 the table does not exist
         print(f"TAZK_WAITLIST_ADMIN_ERROR: {type(e).__name__}: {e}", flush=True)
-    return {"config": cfg, "storm": pr.storm_ctx(cfg), "services": services, "jobs": jobs, "crew": crew, "customers": customers,
+    return {"config": cfg, "storm": safe_storm(cfg), "services": services, "jobs": jobs, "crew": crew, "customers": customers,
             "waitlist": wl, "capacity": capacity_state(cfg),
             "applications": apps, "passes": passes_out, "revenue_7d": [round(v, 2) for v in rev.values()]}
 
@@ -1305,7 +1354,7 @@ def storm_refresh(x_cron_secret: str = Header(default="")):
     if not CRON_SECRET or not hmac.compare_digest(x_cron_secret, CRON_SECRET):
         raise HTTPException(status_code=401, detail="Unauthorized")
     cfg = get_config(force=True)
-    hours = pr.fetch_hours(force=True)
+    hours = hours_now(force=True)
     ctx = pr.storm_ctx(cfg, hours=hours)
     out = {"storm": ctx, "sent": []}
     if not ctx["active"] or not ctx["key"]:
