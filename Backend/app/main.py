@@ -104,6 +104,7 @@ class QuoteBody(BaseModel):
     service_slug: str
     level: Optional[str] = None
     when_mode: Optional[str] = None
+    requested_at: Optional[datetime] = None
     options: dict[str, Any] = Field(default_factory=dict)
     use_pass: bool = False
 
@@ -527,22 +528,30 @@ def load_service(service_id=None, slug=None):
 # --------------------------------------------------
 
 
-def find_pass(customer_id, slug, level, storm_key):
-    """An active pass that can cover this storm (right level, under the cap, storm not used yet)."""
+def find_pass(customer_id, slug, level, storm_key, counts=True):
+    """An active pass that can cover this booking: right level, under the cap, no other open booking, storm not used yet."""
     if slug != "snow":
         return None
     try:
-        return _find_pass(customer_id, level, storm_key)
+        return _find_pass(customer_id, level, storm_key, counts)
     except Exception as e:   # a pass lookup problem must never block a normal booking
         print(f"TAZK_PASS_LOOKUP_ERROR: {type(e).__name__}: {e}", flush=True)
         return None
 
 
-def _find_pass(customer_id, level, storm_key):
+def pass_counts(ctx):
+    """Light snow does not use up a storm. Anything else (a real storm, or a booking for the next one) does."""
+    return not (ctx.get("active") and ctx.get("inches", 0) < get_config()["snow"]["passCountsAt"])
+
+
+def _find_pass(customer_id, level, storm_key, counts=True):
     r = db.table("season_passes").select("*").eq("customer_id", customer_id).eq("status", "active").eq("season", SEASON).execute()
     for p in r.data or []:
         cfg_p = get_config()["pass"][p["type"]]
-        if cfg_p["level"] != level or p["storms_used"] >= p["storms_cap"]:
+        if cfg_p["level"] != level or (counts and p["storms_used"] >= p["storms_cap"]):
+            continue
+        busy = db.table("service_requests").select("id").eq("pass_id", p["id"]).not_.in_("status", ["completed", "cancelled"]).limit(1).execute()
+        if busy.data:   # one open booking per pass at a time
             continue
         if storm_key:
             used = db.table("pass_storm_uses").select("id").eq("pass_id", p["id"]).eq("storm_key", storm_key).limit(1).execute()
@@ -616,7 +625,7 @@ def build_quote(user, body_slug, base, level, when_mode, options, use_pass):
     ctx = safe_storm(cfg) if body_slug == "snow" else dict(NO_STORM)
     pass_row = None
     if use_pass and body_slug == "snow" and user["role"] == "customer":
-        pass_row = find_pass(user["id"], body_slug, level or "standard", ctx.get("key"))
+        pass_row = find_pass(user["id"], body_slug, level or "standard", ctx.get("key"), pass_counts(ctx))
     try:
         q = pr.quote(cfg, body_slug, base, options, level, when_mode, ctx, pass_row["type"] if pass_row else None)
     except pr.QuoteError as e:
@@ -653,7 +662,8 @@ def is_full(slug):
 @app.post("/quote")
 def quote_route(body: QuoteBody, user=Depends(get_user)):
     svc = load_service(slug=body.service_slug)
-    q, ctx, p = build_quote(user, body.service_slug, svc["base_price"] or 0, body.level, body.when_mode, body.options, body.use_pass)
+    when_mode = "next_storm" if body.service_slug == "snow" else normalize_when(body.when_mode, body.requested_at)[0]
+    q, ctx, p = build_quote(user, body.service_slug, svc["base_price"] or 0, body.level, when_mode, body.options, body.use_pass)
     return {"quote": q, "storm": ctx, "pass_applied": bool(p), "capacity_full": is_full(body.service_slug)}
 
 
@@ -702,13 +712,34 @@ def join_waitlist(body: WaitlistBody, user=Depends(get_user)):
 # --------------------------------------------------
 
 
-def when_to_requested_at(body: RequestCreate):
+WHEN_MODES = ("asap", "today", "tomorrow", "date")
+MAX_DAYS_AHEAD = 90
+
+
+def normalize_when(mode, requested_at):
+    """Returns (mode used for the price, requested_at). A picked date of today pays the same-day fee,
+    tomorrow pays nothing extra, and only real future dates count as 'date'. Unknown modes are refused."""
+    mode = mode or "tomorrow"
+    if mode not in WHEN_MODES:
+        raise HTTPException(status_code=400, detail="Choose when you want the service")
     now = datetime.now(pr.CHI)
-    if body.when_mode in (None, "asap", "today"):
-        return now
-    if body.when_mode == "tomorrow":
-        return (now + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
-    return body.requested_at
+    if mode in ("asap", "today"):
+        return mode, now
+    if mode == "tomorrow":
+        return mode, (now + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+    if not requested_at:
+        raise HTTPException(status_code=400, detail="Pick a date for the visit")
+    ra = requested_at if requested_at.tzinfo else requested_at.replace(tzinfo=timezone.utc)
+    day = ra.astimezone(pr.CHI).date()
+    if day < now.date():
+        raise HTTPException(status_code=400, detail="That date has passed. Pick another day")
+    if day > now.date() + timedelta(days=MAX_DAYS_AHEAD):
+        raise HTTPException(status_code=400, detail=f"Book up to {MAX_DAYS_AHEAD} days ahead")
+    if day == now.date():
+        return "today", ra
+    if day == now.date() + timedelta(days=1):
+        return "tomorrow", ra
+    return "date", ra
 
 
 @app.post("/requests", status_code=201)
@@ -741,34 +772,46 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
         if not slug:
             raise HTTPException(status_code=400, detail="Service is not configured")
         level = (body.level or "standard") if slug == "snow" else None
-        when_mode = "next_storm" if slug == "snow" else (body.when_mode or "tomorrow")
+        if slug == "snow":
+            when_mode, requested_at = "next_storm", None
+        else:
+            when_mode, requested_at = normalize_when(body.when_mode, body.requested_at)
         q, ctx, pass_row = build_quote(user, slug, svc["base_price"] or 0, level, when_mode, body.options, body.use_pass)
 
-        payload = body.model_dump(exclude_none=True, exclude={"service_slug", "use_pass", "options", "when_mode", "level", "requested_at", "pay_method"})
+        payload = body.model_dump(mode="json", exclude_none=True, exclude={"service_slug", "use_pass", "options", "when_mode", "level", "requested_at", "pay_method"})
         payload.update(
             service_id=svc["id"], customer_id=user["id"], level=level, when_mode=when_mode, options=body.options,
-            requested_at=(when_to_requested_at(body).isoformat() if when_to_requested_at(body) else None),
+            requested_at=requested_at.isoformat() if requested_at else None,
             price=q["total"], price_breakdown=q, storm=(ctx if slug == "snow" else None),
             pay_method=("card" if pass_row else body.pay_method), pay_status=("prepaid" if pass_row and q["total"] == 0 else "unpaid"),
             visits_total=q["visits"], pass_id=(pass_row["id"] if pass_row else None),
         )
         payload = {k: v for k, v in payload.items() if v is not None}
-        result = db.table("service_requests").insert(payload).execute()
-        if not result.data:
-            raise HTTPException(status_code=500, detail="Request was not created")
-        req = result.data[0]
 
         labels = cfg["snow"]["levels"][level]["visits"] if slug == "snow" else ["Visit"]
         per = round(q["total"] / len(labels), 2)
-        db.table("job_visits").insert(
-            [{"request_id": req["id"], "visit_no": i + 1, "label": lab, "amount": per} for i, lab in enumerate(labels)]
-        ).execute()
+        amounts = [per] * (len(labels) - 1) + [round(q["total"] - per * (len(labels) - 1), 2)]   # the last visit takes the cents left over
+        visits = [{"visit_no": i + 1, "label": lab, "amount": amounts[i]} for i, lab in enumerate(labels)]
 
-        if pass_row and ctx.get("key"):
-            counts = ctx["inches"] >= cfg["snow"]["passCountsAt"]   # light snow does not use up a storm
-            if counts:
-                db.table("pass_storm_uses").insert({"pass_id": pass_row["id"], "storm_key": ctx["key"], "request_id": req["id"]}).execute()
-                db.table("season_passes").update({"storms_used": pass_row["storms_used"] + 1}).eq("id", pass_row["id"]).execute()
+        # request + visits + pass use in one transaction (sql/004): all saved, or nothing
+        try:
+            req = db.rpc("create_service_request", {
+                "p_request": payload, "p_visits": visits,
+                "p_pass_id": pass_row["id"] if pass_row else None,
+                "p_storm_key": ctx.get("key") if pass_row else None,
+                "p_pass_counts": pass_counts(ctx) if pass_row else True,
+            }).execute().data
+        except Exception as e:
+            text = str(e)
+            for code, msg in (("pass_busy", "Your pass already covers an open booking. It can cover the next one when that job is done."),
+                              ("pass_full", "Your pass has no storms left this season."),
+                              ("pass_storm_used", "Your pass already covers this storm."),
+                              ("pass_inactive", "Your pass is not active.")):
+                if "TAZK:" + code in text:
+                    raise HTTPException(status_code=409, detail=msg)
+            raise
+        if not isinstance(req, dict) or not req.get("id"):
+            raise HTTPException(status_code=500, detail="Request was not created")
         push_crew_new_job(svc.get("name") or slug, body.zone or body.city, q["total"])
         if slug == "snow":
             confirm = "We will clear it after the next snowfall and alert you when snow is on the way."
@@ -1059,12 +1102,25 @@ def assign_request(request_id: str, body: AssignmentCreate, user=Depends(get_use
     return {"status": "assigned", "request_id": request_id}
 
 
+def allowed_from(to, req):
+    """Which statuses a job may be in to move to `to`. Closed jobs (completed, cancelled) never move.
+    pending/confirmed -> assigned happens only through claim/assign; in_progress -> completed only through visits."""
+    if to == "en_route":
+        # the next visit of a multi-visit snow job starts again from in_progress
+        done, total = int(req.get("visits_done") or 0), int(req.get("visits_total") or 1)
+        return ("assigned", "in_progress") if 0 < done < total else ("assigned",)
+    if to == "in_progress":
+        return ("en_route", "assigned")
+    return ()
+
+
 @app.patch("/requests/{request_id}/status")
 def update_request_status(request_id: str, body: StatusUpdate, user=Depends(get_user)):
-    allowed = ["en_route", "in_progress", "completed", "cancelled"]
-    if body.status not in allowed:
+    if body.status == "completed":
+        raise HTTPException(status_code=400, detail="Jobs are completed by finishing their visits")
+    if body.status not in ("en_route", "in_progress", "cancelled"):
         raise HTTPException(status_code=400, detail="Invalid status")
-    req = db.table("service_requests").select("id,customer_id,status").eq("id", request_id).limit(1).execute().data
+    req = db.table("service_requests").select("id,customer_id,status,visits_done,visits_total").eq("id", request_id).limit(1).execute().data
     if not req:
         raise HTTPException(status_code=404, detail="Request not found")
     req = req[0]
@@ -1074,8 +1130,8 @@ def update_request_status(request_id: str, body: StatusUpdate, user=Depends(get_
         a = db.table("job_assignments").select("id").eq("request_id", request_id).eq("crew_user_id", user["id"]).execute()
         if not a.data:
             raise HTTPException(status_code=403, detail="Request not assigned to you")
-        if body.status in ("completed", "cancelled"):
-            raise HTTPException(status_code=403, detail="Complete jobs by finishing their visits")
+        if body.status == "cancelled":
+            raise HTTPException(status_code=403, detail="Use Can't make it to hand the job back")
     elif user["role"] == "customer":
         # a customer can cancel their own job until the crew is on the way
         if req["customer_id"] != user["id"] or body.status != "cancelled" or req["status"] not in ("pending", "confirmed", "assigned"):
@@ -1096,7 +1152,13 @@ def update_request_status(request_id: str, body: StatusUpdate, user=Depends(get_
             push("Job cancelled by the customer", "A customer cancelled their booking.", role="admin", tag="cancel-admin-" + request_id)
         result = db.table("service_requests").select("*").eq("id", request_id).limit(1).execute()
     else:
-        result = db.table("service_requests").update({"status": body.status}).eq("id", request_id).execute()
+        cur = req["status"]
+        if cur not in allowed_from(body.status, req):
+            raise HTTPException(status_code=409, detail=f"This job is {cur.replace('_', ' ')}. It can not go to {body.status.replace('_', ' ')}.")
+        # only change it if nobody changed it in the meantime
+        result = db.table("service_requests").update({"status": body.status}).eq("id", request_id).eq("status", cur).execute()
+        if not result.data:
+            raise HTTPException(status_code=409, detail="This job just changed. Refresh and try again.")
     if not result.data:
         raise HTTPException(status_code=404, detail="Request not found")
     msg = {"en_route": ("Your operator is on the way", "Get ready, they are heading to you."), "in_progress": ("Work started", "Your service is in progress."),
