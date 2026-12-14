@@ -473,10 +473,10 @@ async function token(){
  return SES.access}
 async function api0(path,opt){
  opt=opt||{};const t=await token();
- if(!t)throw Object.assign(new Error('Please sign in again.'),{code:401});
+ if(!t&&!opt.anon)throw Object.assign(new Error('Sign in to continue.'),{code:401});
  let r;const safe=(opt.method||'GET')==='GET'||path==='/quote';  // safe to repeat: the server may be waking up
  for(let n=0;;n++){
-  try{r=await fetch(API_URL+path,{method:opt.method||'GET',headers:Object.assign({'Authorization':'Bearer '+t},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined});break}
+  try{r=await fetch(API_URL+path,{method:opt.method||'GET',headers:Object.assign(t?{'Authorization':'Bearer '+t}:{},opt.body?{'Content-Type':'application/json'}:{}),body:opt.body?JSON.stringify(opt.body):undefined});break}
   catch(e){if(safe&&n<3){await new Promise(z=>setTimeout(z,4000));continue}throw Object.assign(new Error('Could not reach TAZK. Check your connection and try again.'),{code:0})}
  }
  let j=null;try{j=await r.json()}catch(e){}
@@ -809,7 +809,7 @@ function botAnswer(q){
  if(has(/area|city|cities|serve|zona|ciudad|where do you/))return "We're starting in Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights. More areas are coming soon.";
  if(has(/guarantee|refund|not happy|garant/))return "One price before you book and one team accountable for the result. If the problem isn't resolved, we make it right.";
  if(has(/24|open|hours|horario|available now/))return 'The app and this assistant are open 24 hours a day, every day. You can check your service and get alerts any time. Crews work to the time window on your booking.';
- if(has(/book|reserve|schedule|how do i/))return 'Pick a service on Home, add photos if you like, choose when and where, and tap Book. Your price is locked before you pay anything.';
+ if(has(/book|reserve|schedule|how do i/))return 'Pick a service on Home, choose when and where, and tap Book. Your price is locked when you book.';
  return "I can help with your service status, snow and delays, prices, pay on site and where we work. I can't answer that one yet.";
 }
 function scrollChat(focus){setTimeout(()=>{window.scrollTo(0,document.body.scrollHeight);const i=$('#chin');if(focus&&i)i.focus()},30)}
@@ -897,16 +897,21 @@ function heroHtml(){
   <span class="hero-badge">${ic('snow',16,2.4)} Snow removal from ${money(S.cfg.base.snow??SVC.snow.base)}</span></div>`;
 }
 function viewLogin(){
- const au=ui.au,up=au.mode==='up';
+ const au=ui.au,code=au.lstep==='code',forBook=ui.loginNext==='book';
  const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
- return `<div class="wel">${heroHtml()}
-  <div class="col" style="gap:6px"><h1>${up?'Create your account':'Welcome to TAZK'}</h1><div class="muted">Life happens. We handle it.</div></div>
+ const back=`<div class="row" style="padding-top:max(16px,env(safe-area-inset-top,0px))"><button class="x" data-a="${code?'lchange':'lback'}" aria-label="Back">${ic('back',20)}</button></div>`;
+ if(code)return `<div class="wel">${back}
+  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.</div></div>
+  <form data-form="auth" data-act="lverify" class="col" novalidate>
+   <label class="sr" for="lcode">Code</label><input type="text" id="lcode" class="otp" data-i="lCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code" value="${esc(au.code)}">
+   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'One moment...':(forBook?'Verify and book':'Verify')}</button></form>
+  <button class="linkb" data-a="lresend">Send a new code</button>
+  <button class="linkb" data-a="lchange">Use a different email</button></div>`;
+ return `<div class="wel">${back}
+  <div class="col" style="gap:6px"><h1>${forBook?'Last step: your email':'Sign in to TAZK'}</h1><div class="muted">${forBook?'We email you a code to confirm your booking. No password needed.':'We email you a code. No password needed.'}</div></div>
   <form data-form="auth" data-act="lgo" class="col" novalidate>
-      <label class="sr" for="lem">Email</label><input type="text" id="lem" data-i="auEmail" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(au.email)}">
-   <label class="sr" for="lpw">Password</label><input type="password" id="lpw" data-i="auPw" autocomplete="${up?'new-password':'current-password'}" placeholder="Password, 8 or more characters" value="${esc(au.pw)}" style="width:100%;background:var(--surface);border:1px solid transparent;border-radius:14px;padding:13px 14px;min-height:48px">
-   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'One moment...':(up?'Create account':'Sign in')}</button></form>
-  <button class="linkb" data-a="lmode">${up?'I already have an account':'New to TAZK? Create an account'}</button>
-  ${up?'':'<button class="linkb" data-a="lreset">Forgot your password?</button>'}
+   <label class="sr" for="lem">Email</label><input type="text" id="lem" data-i="auEmail" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(au.email)}">
+   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'Sending...':'Email me a code'}</button></form>
   <div class="sm muted">By continuing you agree to TAZK's terms and privacy policy.</div></div>`;
 }
 function viewAuth(){
@@ -1027,8 +1032,8 @@ function snowHero(){
    <div class="snow-sub">Your entryway cleared from ${money((S.cfg.base.snow??SVC.snow.base)*snowMult())}. Add the driveway and your car in one tap.</div>
    <div class="snow-sub sm">Choose Standard after the storm, Active clearing during it, or VIP Always Clear.</div>
    ${snowNote()?`<div class="snow-sub sm">${esc(snowNote())}</div>`:''}
-   <button class="btn lime" data-a="snow" data-v="drive">Book entryway + driveway</button>
-   <div class="snow-links"><button class="linkbtn" data-a="snow" data-v="entry">Entryway only</button><button class="linkbtn" data-a="tab" data-t="plans">Season pass</button></div>
+   <button class="btn lime" data-a="snow" data-v="entry">Book from ${money((S.cfg.base.snow??SVC.snow.base)*snowMult())}</button>
+   <div class="snow-links"><button class="linkbtn" data-a="snow" data-v="drive">With driveway</button><button class="linkbtn" data-a="tab" data-t="plans">Season pass</button></div>
   </div></section>`;
 }
 function batteryCard(){
@@ -1043,7 +1048,7 @@ function viewHome(){
  <section class="col" style="gap:14px">
   <div class="tagline"><b>TAZK!</b> Life happens. We handle it.</div>
   <h1>What can we<br>handle today?</h1>
-  <div class="row wrap" style="gap:8px"><span class="pill n">${ic('pin',14)} ${esc((A.city==='__other'?'DuPage County':A.city)+', IL')}</span><span class="pill n"><span class="dotlive" style="color:var(--good)"></span>App and support open 24/7</span></div>
+  <div class="row wrap" style="gap:8px"><span class="pill n">${ic('pin',14)} ${esc((A.city==='__other'?'DuPage County':A.city)+', IL')}</span><span class="pill n"><span class="dotlive" style="color:var(--good)"></span>Book anytime, 24/7</span></div>
  </section>
  ${stormCard()}
  ${open.map(o=>`<button class="card inv" style="border:0;text-align:left" data-a="track" data-o="${o[0].order}">
@@ -1053,9 +1058,9 @@ function viewHome(){
  <section class="col"><h2>Services</h2>
   ${snowHero()}
   ${batteryCard()}
-  <div class="grid">${Object.keys(SVC).filter(k=>k!=='snow'&&k!=='battery').sort((a,b)=>SVC_OFF.includes(a)-SVC_OFF.includes(b)).map(k=>SVC_OFF.includes(k)
-   ?`<div class="tile off" role="group" aria-label="${esc(SVC[k].name)}, coming soon">${ic(SVC[k].icon,26)}<span><b>${SVC[k].short}</b><br><span class="sm">Coming soon</span></span></div>`
-   :`<button class="tile" data-a="addsvc" data-s="${k}">${ic(SVC[k].icon,26)}<span><b>${SVC[k].short}</b><br><span class="sm">from ${money(S.cfg.base[k]??SVC[k].base)}</span></span></button>`).join('')}</div>
+  ${(()=>{const ks=Object.keys(SVC).filter(k=>k!=='snow'&&k!=='battery'),on=ks.filter(k=>!SVC_OFF.includes(k)),off=ks.filter(k=>SVC_OFF.includes(k));
+   return (on.length?`<div class="grid">${on.map(k=>`<button class="tile" data-a="addsvc" data-s="${k}">${ic(SVC[k].icon,26)}<span><b>${SVC[k].short}</b><br><span class="sm">from ${money(S.cfg.base[k]??SVC[k].base)}</span></span></button>`).join('')}</div>`:'')
+    +(off.length?`<div class="sm muted" style="padding:2px 4px">Coming soon: ${off.map(k=>esc(SVC[k].short)).join(', ')}.</div>`:'')})()}
  </section>
  <section class="card line"><div class="row">${ic('shield',26)}<div><b>The TAZK Guarantee</b><div class="sm muted">One price before you book. One team accountable for the result. If it is not resolved, we make it right.</div></div></div></section>`;
 }
@@ -1095,7 +1100,6 @@ function checkDraft(d){
  if(d.zone==='__other')return ['zone','TAZK is not available in your area yet. It is coming soon.'];
  if(needInfo()){if(!okName(d.qname))return ['name','Add your first and last name.'];if(!okPhone(d.qphone))return ['phone','Add a 10 digit mobile number.']}
  if(!d.address.trim())return ['address','Add the street address so the operator can find you.'];
- if(LIVE&&!d.pets)return ['pets','Tell us if there are pets at the property. It keeps our crew safe.'];
  if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date)return ['date','Pick a date for the visit.'];
  return null}
 function clearBad(d,el){if(d.bad){d.bad='';d.err='';if(el)el.classList.remove('bad');document.querySelectorAll('.fe').forEach(n=>n.remove())}}
@@ -1103,6 +1107,14 @@ function viewQuote(){
  const d=ui.draft,q=quote(d),out=d.zone==='__other';
  return `
  <div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><h2>Your quote</h2></div>
+ <section class="card">
+  <div class="lab">Where</div>
+  <label class="sr" for="addr">Street address</label>
+  <input type="text" id="addr" data-i="address" class="${d.bad==='address'?'bad':''}" placeholder="Street address and unit" value="${esc(d.address)}" autocomplete="street-address">${fe(d,'address')}
+  <label class="sr" for="zone">City</label>
+  <select id="zone" data-c="zone" class="${d.bad==='zone'?'bad':''}">${cityOpts(d.zone)}</select>${fe(d,'zone')}
+  ${d.zone==='__other'?`<label class="sr" for="oc">Your city or ZIP</label><input type="text" id="oc" data-i="otherCity" data-msg="ocmsg" placeholder="Your city or ZIP code" value="${esc(d.otherCity)}">${outBox(d.otherCity,'ocmsg')}`:''}
+ </section>
  ${d.items.map(itemCard).join('')}
  <button class="btn ghost" data-a="home">${ic('plus',18)} Add another service</button>
  ${needInfo()?`<section class="card"><div class="lab">Your details</div><div class="sm muted">So your operator knows who to look for. We save this to your profile.</div>
@@ -1112,27 +1124,14 @@ function viewQuote(){
   <input type="text" id="qp" data-i="qphone" class="${d.bad==='phone'?'bad':''}" placeholder="Mobile number" value="${esc(d.qphone)}" inputmode="tel" autocomplete="tel">${fe(d,'phone')}
   <div class="sm muted">Only TAZK dispatch sees your number. Operators never do.</div></section>`:''}
  <section class="card">
-  <div class="lab">Where and when</div>
-  <label class="sr" for="zone">City</label>
-  <select id="zone" data-c="zone" class="${d.bad==='zone'?'bad':''}">${cityOpts(d.zone)}</select>${fe(d,'zone')}
-  <label class="sr" for="addr">Street address</label>
-  <input type="text" id="addr" data-i="address" class="${d.bad==='address'?'bad':''}" placeholder="Street address and unit" value="${esc(d.address)}" autocomplete="street-address">${fe(d,'address')}
-  ${d.zone==='__other'?`<label class="sr" for="oc">Your city or ZIP</label><input type="text" id="oc" data-i="otherCity" data-msg="ocmsg" placeholder="Your city or ZIP code" value="${esc(d.otherCity)}">${outBox(d.otherCity,'ocmsg')}`:''}
+  <div class="lab">When and details</div>
   ${d.items.some(i=>i.svc==='snow')?`<div class="row" style="gap:12px;align-items:flex-start;margin:6px 0"><span class="ico">${ic('snow')}</span><div><b>Snow removal: your next storm</b><div class="sm muted">${esc(nextStormText(d))}</div></div></div>`:''}
   ${d.items.some(i=>i.svc!=='snow')?`${d.items.some(i=>i.svc==='snow')?'<div class="lab" style="margin-top:6px">Other services</div>':''}<div class="chips">${[['asap','ASAP, +25%'],['today','Today, +10%'],['tomorrow','Tomorrow'],['date','Pick a day']].map(w=>`<button class="chip ${d.when===w[0]?'on':''}" aria-pressed="${d.when===w[0]}" data-a="when" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
   ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" class="${d.bad==='date'?'bad':''}" value="${esc(d.date)}">${fe(d,'date')}`:''}`:''}
-  <div class="lab" style="margin-top:6px">Any pets at the property?</div>
-  <div class="chips ${d.bad==='pets'?'badbox':''}" id="petsg" role="group" aria-label="Pets at the property">${[['none','No pets'],['dog','Dog'],['cat','Cat'],['both','Dog and cat'],['other','Other']].map(w=>`<button class="chip ${d.pets===w[0]?'on':''}" aria-pressed="${d.pets===w[0]}" data-a="pets" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
-  ${fe(d,'pets')}<div class="sm muted">Helps our crew stay safe and pick pet-friendly products.</div>
+  <div class="lab" style="margin-top:6px">Pets at the property? <span style="text-transform:none;letter-spacing:0;font-weight:500">(optional)</span></div>
+  <div class="chips" id="petsg" role="group" aria-label="Pets at the property">${[['none','No pets'],['dog','Dog'],['cat','Cat'],['both','Dog and cat'],['other','Other']].map(w=>`<button class="chip ${d.pets===w[0]?'on':''}" aria-pressed="${d.pets===w[0]}" data-a="pets" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
   <label class="sr" for="notes">Notes</label>
   <input type="text" id="notes" data-i="notes" placeholder="Notes for the crew (gate code, parking)" value="${esc(d.notes)}">
- </section>
- <section class="card">
-  <div class="lab">Photos</div>
-  <input id="ph" type="file" accept="image/*" multiple hidden>
-  <label class="drop" for="ph">${ic('camera',22)} Add photos</label>
-  ${d.photos.length?`<div class="thumbs">${d.photos.map(u=>`<img src="${u}" alt="Uploaded photo">`).join('')}</div>`:''}
-  <div class="sm muted">Photos go to the crew and dispatcher so the price is confirmed before anyone arrives.</div>
  </section>
  <section class="card"><div class="lab">Payment</div>${payOpts(d.pay,'qpay')}</section>
  ${stormPriceCard(q)}
@@ -1142,7 +1141,7 @@ function viewQuote(){
   ${q.storm?`<div class="row between"><span class="muted">Storm pricing</span><span class="num">${money(q.storm)}</span></div>`:''}
   ${q.level?`<div class="row between"><span class="muted">${esc(SNOW_PRICING.levels[q.lvl].label)}</span><span class="num">${money(q.level)}</span></div>`:''}
   ${q.rush?`<div class="row between"><span class="muted">Rush fee</span><span class="num">${money(q.rush)}</span></div>`:''}
-  <div class="row between" style="font-size:20px"><b>Total, price locked</b><b class="num">${money(q.total)}</b></div>
+  <div class="row between" style="font-size:20px"><b>Total</b><b class="num">${money(q.total)}</b></div>
  </section>
  ${d.err&&!d.bad?`<div class="err" role="alert">${esc(d.err)}</div>`:''}
  <div class="bar"><div class="bar-in"><button class="btn" data-a="book" ${out||ui.booking?'disabled':''}>${out?'Not available in your area yet':ui.booking?'Booking...':capFullFor(q)?'Join the waitlist':'Book now for '+money(q.total)}</button>
@@ -1282,7 +1281,8 @@ function viewPlans(){
 
 /* ---------- Render ---------- */
 function render(){
- if(!A.signedIn||ui.au.step==='name'){$('#app').innerHTML=viewAuth();return}
+ if(!LIVE&&(!A.signedIn||ui.au.step==='name')){$('#app').innerHTML=viewAuth();return}
+ if(LIVE&&!A.signedIn&&ui.screen==='login'){$('#app').innerHTML=viewLogin();return}
  let view='';
  if(ui.screen==='quote'&&ui.draft.items.length)view=viewQuote();
  else if(ui.screen==='track')view=viewTrack();
@@ -1374,7 +1374,7 @@ async function refreshJobs(initial){
  }catch(e){if(e.code===401||e.code===403)forceOut(e.message)}
  finally{JOBS_BUSY=false}
 }
-function forceOut(msg){SES=null;saveSes();A.signedIn=false;saveA();S.jobs=[];ui.au=newAu();ui.au.err=msg||'';ui.screen='home';ui.tab='home';render()}
+function forceOut(msg){SES=null;saveSes();A.signedIn=false;saveA();S.jobs=[];ui.au=newAu();ui.au.err=msg||'';ui.loginNext=null;ui.loginFrom='home';ui.tab='home';ui.screen='login';render()}
 async function bootLive(){
  try{
   const [me,svc,cfg]=await Promise.all([api('/me'),api('/services'),api('/config')]);
@@ -1401,10 +1401,15 @@ function reqBody(d,l,batch,pay){
  if(svc==='snow')b.level=it.lvl||'standard';
  else{b.when_mode=d.when;if(d.when==='date'&&d.date)b.requested_at=new Date(d.date+'T09:00:00').toISOString()}
  return b}
+function goLogin(next){ui.loginFrom=ui.screen==='login'?(ui.loginFrom||'home'):ui.screen;ui.loginNext=next||null;ui.au=newAu();ui.screen='login';render();window.scrollTo(0,0);focusSoon('#lem')}
+async function bootGuest(){
+ try{const [svc,cfg]=await Promise.all([api('/services',{anon:true}),api('/config',{anon:true})]);applyConfig(cfg,svc);render()}catch(e){}
+}
 async function bookLive(){
  const d=ui.draft;
  {const bad=checkDraft(d);if(bad){fail(d,bad[0],bad[1]);return}}
  if(ui.booking)return;
+ if(!SES){goLogin('book');return}
  if(needInfo()){
   try{const r=await api('/me',{method:'PATCH',body:{full_name:d.qname.trim(),phone:digits(d.qphone)}});A.name=r.full_name;A.phone=fmtPhone(r.phone);saveA()}
   catch(e){fail(d,/phone/i.test(e.message)?'phone':'name',e.message);return}
@@ -1497,7 +1502,7 @@ const H={
  instlater:()=>{instWrite({later:Date.now()});instHide()},
  instok:()=>{instWrite({later:Date.now()});instHide()},
  instgo:()=>{if(!instDef){instHide();return}const d=instDef;instDef=null;try{d.prompt();d.userChoice.then(c=>{instWrite(c&&c.outcome==='accepted'?{done:true}:{later:Date.now()});instHide()}).catch(()=>instHide())}catch(e){instHide()}},
- tab:a=>{ui.tab=a.t;ui.screen='home';render();window.scrollTo(0,0)},
+ tab:a=>{if(LIVE&&!SES&&a.t==='account'){goLogin({tab:a.t});return}ui.tab=a.t;ui.screen='home';render();window.scrollTo(0,0)},
  tabact:()=>{ui.tab='activity';ui.screen='home';render()},
  home:()=>{ui.screen='home';ui.tab='home';render();window.scrollTo(0,0)},
  jchat:a=>{ui.screen='chat';openChat(a.j)},
@@ -1536,25 +1541,30 @@ const H={
   au.err='';au.code='';au.step='code';render();focusSoon('#aucode')},
  auverify:()=>verifyCode(),
  auback:()=>{ui.au.step='welcome';ui.au.err='';render()},
-lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
- lreset:async()=>{const em=(ui.au.email||'').trim().toLowerCase();
-  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){ui.au.err='Type your email above first, then tap Forgot your password.';render();return}
-  try{await sbAuth('recover',{email:em});ui.au.err='';render();toast('If that email has an account, we sent a reset link.')}catch(e){ui.au.err=e.message;render()}},
- lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase(),pw=au.pw||'';
-  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();return}
-  if(pw.length<8){au.err='Use at least 8 characters for your password.';render();return}
+lback:()=>{ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginFrom||'home';render();window.scrollTo(0,0)},
+ lchange:()=>{const au=ui.au;au.lstep='email';au.code='';au.err='';render();focusSoon('#lem')},
+ lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase();
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();focusSoon('#lem');return}
+  au.busy=true;au.err='';render();
+  try{await sbAuth('otp',{email:em,create_user:true});au.email=em;au.lstep='code';au.code='';au.busy=false;render();focusSoon('#lcode')}
+  catch(e){au.busy=false;au.err=/rate|too many|seconds/i.test(e.message)?'Too many codes requested. Wait a minute and try again.':e.message;render()}},
+ lresend:async()=>{const au=ui.au;try{await sbAuth('otp',{email:au.email,create_user:true});au.err='';render();toast('New code sent to '+au.email)}catch(e){au.err=/rate|too many|seconds/i.test(e.message)?'Wait a minute before asking for another code.':e.message;render()}},
+ lverify:async()=>{const au=ui.au;if(au.busy)return;const c=digits(au.code);
+  if(c.length<6){au.err='Enter the code from the email.';render();focusSoon('#lcode');return}
   au.busy=true;au.err='';render();
   try{
-   let j;
-   if(au.mode==='up'){j=await sbAuth('signup',{email:em,password:pw});
-    if(!j.access_token){au.busy=false;au.mode='in';au.err='Check your email to confirm your account, then sign in.';render();return}}
-   else j=await sbAuth('token?grant_type=password',{email:em,password:pw});
-   setSes(j);A.email=em;A.signedIn=true;saveA();ui.au=newAu();render();await bootLive();window.scrollTo(0,0)
-  }catch(e){au.busy=false;au.err=/Invalid login/i.test(e.message)?'Wrong email or password.':/already registered/i.test(e.message)?'That email already has an account. Sign in instead.':e.message;render()}},
+   const j=await sbAuth('verify',{type:'email',email:au.email,token:c});
+   setSes(j);A.email=au.email;A.signedIn=true;saveA();
+   const next=ui.loginNext;ui.loginNext=null;ui.au=newAu();
+   if(next==='book')ui.screen='quote';else{ui.screen='home';if(next&&next.tab)ui.tab=next.tab}
+   await bootLive();window.scrollTo(0,0);
+   if(next==='book'&&A.signedIn&&ui.screen==='quote')bookLive();
+  }catch(e){au.busy=false;au.err=/expired|invalid|otp/i.test(e.message)?'That code is wrong or expired. Check the latest email or send a new code.':e.message;render()}},
  auresend:()=>toast(AUTH_DEMO?'Demo: no code was sent. Any 4 digits work.':'Code sent'),
  auname:()=>{const v=(ui.au.nm||'').trim();if(v.length<2){ui.au.err='Enter your name.';render();focusSoon('#aunm');return}A.name=v;saveA();ui.au=newAu();render();window.scrollTo(0,0)},
  auskip:()=>{ui.au=newAu();render();window.scrollTo(0,0)},
  signout:()=>{if(LIVE){SES=null;saveSes();S.jobs=[];}A.signedIn=false;saveA();ui.au=newAu();ui.tab='home';ui.screen='home';render();window.scrollTo(0,0)},
+ signin:()=>goLogin(null),
  alerts:()=>{ui.unreadIds=new Set(N.items.filter(n=>!n.read).map(n=>n.id));N.items.forEach(n=>{n.read=true});saveN();ui.screen='alerts';render();window.scrollTo(0,0)},
  pets:a=>{ui.draft.pets=a.v;ui.draft.err='';ui.draft.bad='';render()},
  chat:()=>{ui.chat=null;ensureGreeting();ui.screen='chat';render();scrollChat(false)},
@@ -1567,7 +1577,7 @@ lmode:()=>{ui.au.mode=ui.au.mode==='up'?'in':'up';ui.au.err='';render()},
   S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast(LIVE?'Signed out and local data cleared. To delete your TAZK account, contact us.':'Your account data was deleted')},
  track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
  rate:a=>{const j=S.jobs.find(x=>x.id===a.j);j.rating=+a.n;if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}}save();render()},
- plan:a=>{if(LIVE){if(CAP.passOut){api('/waitlist',{method:'POST',body:{kind:'pass',plan:a.p}}).then(()=>{toast('You are on the waitlist. We will tell you when passes open.');return loadCap()}).catch(e=>toast(e.message))}else toast('Season passes are in a private pilot. We will reach out to you soon.');return}S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
+ plan:a=>{if(LIVE){if(!SES){goLogin({tab:'plans'});return}if(CAP.passOut){api('/waitlist',{method:'POST',body:{kind:'pass',plan:a.p}}).then(()=>{toast('You are on the waitlist. We will tell you when passes open.');return loadCap()}).catch(e=>toast(e.message))}else toast('Season passes are in a private pilot. We will reach out to you soon.');return}S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
  accept:a=>{const j=S.jobs.find(x=>x.id===a.j);setStatus(j,'enroute');render()},
  decline:a=>{const j=S.jobs.find(x=>x.id===a.j);(j.declined=j.declined||[]).push(j.provider);j.provider=null;dispatch(j);save();render()},
  arrive:a=>{setStatus(S.jobs.find(x=>x.id===a.j),'working');render()},
@@ -1594,6 +1604,7 @@ document.addEventListener('input',e=>{
  else if(t.dataset.i==='auFind')ui.au.find=t.value;
  else if(t.dataset.i==='auName')ui.au.nm=t.value;
  else if(t.dataset.i==='auPw')ui.au.pw=t.value;
+ else if(t.dataset.i==='lCode'){const d=digits(t.value).slice(0,10);t.value=d;ui.au.code=d}
  else if(t.dataset.i==='auCode'){const d=digits(t.value).slice(0,4);t.value=d;ui.au.code=d;if(d.length===4)setTimeout(verifyCode,200)}
  else if(t.dataset.i==='aaddress'){A.address=t.value;saveA()}
  else if(t.dataset.i==='qname'||t.dataset.i==='qphone'){const d=ui.draft;if(t.dataset.i==='qphone'){t.value=fmtPhone(t.value);d.qphone=t.value}else d.qname=t.value;clearBad(d,t)}
@@ -1630,7 +1641,7 @@ setInterval(()=>{
  if((ch||watching)&&!typing())render();
 },1000);
 
-if(LIVE){A.signedIn=!!SES;saveA();if(SES)bootLive();
+if(LIVE){A.signedIn=!!SES;saveA();if(SES)bootLive();else bootGuest();
  setInterval(()=>{if(!document.hidden)refreshJobs(false)},12000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshJobs(false)})}
 render();
