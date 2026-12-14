@@ -278,7 +278,7 @@ function applyDash(d){
  S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone,verified:!!x.verified,rating:x.rating_avg,nr:x.ratings||0}));
  S.apps=(d.applications||[]).map(a=>({id:a.id,n:a.full_name,phone:a.phone,email:a.email,skills:a.skills||'—',zone:a.zone||'—',st:'new'}));
  S.buyers=(d.passes||[]).map(p=>({id:p.id,n:p.customer,type:p.type,used:p.storms_used||0,zone:'',paid:+p.price||0}));
- S.customers=d.customers||[];S.rev=d.revenue_7d||S.rev;
+ if(d.customers)S.customers=d.customers;S.rev=d.revenue_7d||S.rev;
  const st=d.storm||{};S.sim=st.active?'on':'off';S.inches=st.inches||0;S.hoursTo=st.hours_to||0;S.stormInfo=st;
  LOADED=true}
 async function loadDash(quiet){
@@ -290,6 +290,7 @@ function forceOut(msg){SES=null;saveSes();auth=false;LOADED=false;ui.au={ph:'',e
 const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='range'&&a.id!=='aupw'&&a.id!=='auem')};
 // run a server change, then reload so the screen always shows what is really saved
 async function act(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await loadDash(true);render()}catch(e){if(e.code===401||e.code===403)return forceOut(e.message);toast(e.message);await loadDash(true)}}
+async function loadCustomers(){try{S.customers=await api('/admin/customers');S.custAt=Date.now();render()}catch(e){toast(e.message)}}
 async function loadCash(id){ui.cashFor=id;ui.cashRows=null;render();try{ui.cashRows=await api('/admin/crew/'+id+'/cash')}catch(e){ui.cashRows=[];toast(e.message)}render()}
 function pushCfg(){clearTimeout(CFGT);CFGT=setTimeout(()=>{if(!LIVE)return;const sc=S.serverCfg||{snow:{tiers:[]}},c=S.cfg;
  const body={payOnSite:c.payOnSite,snowWindowHours:c.snowWindowHours,rush:{asap:c.rush.asap,today:c.rush.today},
@@ -467,7 +468,7 @@ let tt;const toast=m=>{ui.toast=m;render();clearTimeout(tt);tt=setTimeout(()=>{u
 
 /* ---------- Actions ---------- */
 const A={
- tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0)},
+ tab:a=>{ui.tab=a.t;render();window.scrollTo(0,0);if(LIVE&&a.t==='pass'&&(!S.custAt||Date.now()-S.custAt>120000))loadCustomers()},
  filter:a=>{ui.filter=a.v;render()},
  verify:a=>{const c=S.crew.find(x=>x.id===a.i);if(!c)return;const to=!c.verified;c.verified=to;render();act(()=>api('/admin/crew/'+c.id+'/verify',{method:'POST',body:{verified:to}}),to?c.n+' is now shown to customers with the verified check':'Verification removed for '+c.n)},
  bell:()=>{ui.bellOpen=!ui.bellOpen;if(ui.bellOpen){UNREAD=0;ui.banner=null;stopFlash()}ac();render()},
@@ -543,7 +544,8 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='auf')return;e.pre
   return}
  const v=(ui.au.ph||'').trim();if(!/^\d{4}$/.test(v)){ui.au.err='Enter your 4 digit access code.';render();return}
  auth=true;try{localStorage.setItem(AUTH_KEY,'1')}catch(x){}log('Signed in to the admin console');render()});
-if(LIVE){setInterval(()=>{if(auth&&SES)loadDash(true)},10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){stopFlash();if(auth&&SES)loadDash(true)}})}
+if(LIVE){setInterval(()=>{if(auth&&SES&&!document.hidden)loadDash(true)},10000);   // hidden tab: no polling, push alerts cover it
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){stopFlash();if(auth&&SES)loadDash(true)}})}
 render();
 if(LIVE&&auth&&SES){loadDash();pushSync(false).then(()=>render())}
 })();
