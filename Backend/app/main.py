@@ -1638,6 +1638,25 @@ def admin_overview(user=Depends(get_user)):
     }
 
 
+def chunks(ids, n=100):
+    """Split a list of ids so each 'in (...)' query stays a reasonable size."""
+    ids = list(ids)
+    return [ids[i:i + n] for i in range(0, len(ids), n)]
+
+
+@app.get("/admin/customers")
+def admin_customers(q: Optional[str] = None, user=Depends(get_user)):
+    """Customers for the pass sale list, loaded only when that screen opens. Optional search by name or phone."""
+    require_role(user, ["admin"])
+    query = db.table("profiles").select("id,full_name,phone").eq("role", "customer")
+    if q and q.strip():
+        s = q.strip().replace(",", " ")[:60]
+        digits = "".join(ch for ch in s if ch.isdigit())
+        query = query.ilike("phone", f"%{digits}%") if len(digits) >= 3 else query.ilike("full_name", f"%{s}%")
+    rows = query.order("full_name").limit(500).execute().data or []
+    return [{"id": p["id"], "name": p.get("full_name") or "Customer", "phone": p.get("phone")} for p in rows]
+
+
 @app.get("/admin/dashboard")
 def admin_dashboard(user=Depends(get_user)):
     """Everything the admin console shows, in one call."""
@@ -1646,17 +1665,44 @@ def admin_dashboard(user=Depends(get_user)):
     services = db.table("services").select("*").order("sort_order").execute().data or []
     slug_of = {x["id"]: x for x in services}
     slug_of_slug = {x["slug"]: x.get("name") for x in services if x.get("slug")}
+    # Only what the screen shows: the latest 300 jobs and the people they mention, never whole tables.
     reqs = db.table("service_requests").select("*").order("created_at", desc=True).limit(300).execute().data or []
-    assigns = {a["request_id"]: a["crew_user_id"] for a in (db.table("job_assignments").select("request_id,crew_user_id").execute().data or [])}
+    req_ids = [r["id"] for r in reqs]
+    assigns = {}
+    for part in chunks(req_ids):
+        for a in (db.table("job_assignments").select("request_id,crew_user_id").in_("request_id", part).execute().data or []):
+            assigns[a["request_id"]] = a["crew_user_id"]
+    passes = db.table("season_passes").select("*").order("created_at", desc=True).limit(200).execute().data or []
     try:
-        people = {p["id"]: p for p in (db.table("profiles").select("id,full_name,phone,role,verified").execute().data or [])}
-    except Exception:   # before sql/005 the column does not exist
-        people = {p["id"]: p for p in (db.table("profiles").select("id,full_name,phone,role").execute().data or [])}
+        wl_rows = db.table("waitlist").select("*").in_("status", ["waiting", "notified"]).order("created_at").limit(200).execute().data or []
+    except Exception as e:   # before sql/008 the table does not exist
+        print(f"TAZK_WAITLIST_ADMIN_ERROR: {type(e).__name__}: {e}", flush=True)
+        wl_rows = []
+    cols = "id,full_name,phone,role,verified"
+    try:
+        crew_people = db.table("profiles").select(cols).eq("role", "crew").execute().data or []
+    except Exception:   # the verified column is missing
+        cols = "id,full_name,phone,role"
+        crew_people = db.table("profiles").select(cols).eq("role", "crew").execute().data or []
+    people = {p["id"]: p for p in crew_people}
+    wanted = {r.get("customer_id") for r in reqs} | {x.get("customer_id") for x in passes} | {w.get("user_id") for w in wl_rows}
+    wanted = [i for i in wanted if i and i not in people]
+    for part in chunks(wanted):
+        for p in (db.table("profiles").select(cols).in_("id", part).execute().data or []):
+            people[p["id"]] = p
     status = {x["user_id"]: x for x in (db.table("crew_status").select("*").execute().data or [])}
-    passes = db.table("season_passes").select("*").order("created_at", desc=True).execute().data or []
     apps = db.table("crew_applications").select("*").eq("status", "new").order("created_at").execute().data or []
     today = datetime.now(pr.CHI).date()
     rev = {(today - timedelta(days=i)).isoformat(): 0.0 for i in range(6, -1, -1)}
+    # revenue straight from the jobs completed in the last 7 days (not limited to the 300 shown)
+    since7 = datetime.combine(today - timedelta(days=6), datetime.min.time(), tzinfo=pr.CHI).isoformat()
+    for r in (db.table("service_requests").select("price,completed_at").eq("status", "completed").gte("completed_at", since7).limit(5000).execute().data or []):
+        try:
+            d = datetime.fromisoformat(r["completed_at"]).astimezone(pr.CHI).date().isoformat()
+        except Exception:
+            d = (r.get("completed_at") or "")[:10]
+        if d in rev:
+            rev[d] += float(r.get("price") or 0)
     done_by = {}
     rated = {}   # crew id -> [sum, count]
     jobs = []
@@ -1664,9 +1710,6 @@ def admin_dashboard(user=Depends(get_user)):
         sv = slug_of.get(r["service_id"]) or {}
         crew_id = assigns.get(r["id"])
         if r["status"] == "completed":
-            d = (r.get("completed_at") or "")[:10]
-            if d in rev:
-                rev[d] += float(r["price"] or 0)
             if crew_id:
                 done_by[crew_id] = done_by.get(crew_id, 0) + 1
                 if r.get("rating"):
@@ -1690,11 +1733,9 @@ def admin_dashboard(user=Depends(get_user)):
              "ratings": rated.get(p["id"], [0, 0])[1]}
             for p in people.values() if p.get("role") == "crew"]
     passes_out = [{**x, "customer": (people.get(x["customer_id"]) or {}).get("full_name") or "Customer"} for x in passes]
-    customers = [{"id": p["id"], "name": p.get("full_name") or "Customer", "phone": p.get("phone")}
-                 for p in people.values() if p.get("role") == "customer"][:300]
     wl = []
     try:
-        for w in (db.table("waitlist").select("*").in_("status", ["waiting", "notified"]).order("created_at").limit(200).execute().data or []):
+        for w in wl_rows:
             who = people.get(w["user_id"]) or {}
             what = (slug_of_slug.get(w.get("service_slug")) or w.get("service_slug") or "Service") if w["kind"] == "service" else \
                    {"snow": "Snow Season Pass", "season": "Snow Season Pass", "vip": "VIP All-Access Pass"}.get(w.get("plan"), "Pass")
@@ -1702,7 +1743,7 @@ def admin_dashboard(user=Depends(get_user)):
                        "zone": w.get("zone") or "", "status": w["status"], "created_at": w["created_at"]})
     except Exception as e:   # before sql/008 the table does not exist
         print(f"TAZK_WAITLIST_ADMIN_ERROR: {type(e).__name__}: {e}", flush=True)
-    return {"config": cfg, "storm": safe_storm(cfg), "services": services, "jobs": jobs, "crew": crew, "customers": customers,
+    return {"config": cfg, "storm": safe_storm(cfg), "services": services, "jobs": jobs, "crew": crew,
             "waitlist": wl, "capacity": capacity_state(cfg),
             "applications": apps, "passes": passes_out, "revenue_7d": [round(v, 2) for v in rev.values()]}
 
