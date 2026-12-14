@@ -1263,22 +1263,37 @@ def release_request(request_id: str, user=Depends(get_user)):
     return {"status": "released", "request_id": request_id}
 
 
+RATING_EDIT_MIN = 5
+
+
 @app.post("/requests/{request_id}/rating")
 def rate_request(request_id: str, body: RatingBody, user=Depends(get_user)):
     """The customer rates a finished job. Low ratings alert the admins."""
     require_role(user, ["customer"])
-    r = db.table("service_requests").select("id,customer_id,status").eq("id", request_id).limit(1).execute().data
+    r = db.table("service_requests").select("id,customer_id,status,rating,rated_at").eq("id", request_id).limit(1).execute().data
     if not r or r[0]["customer_id"] != user["id"]:
         raise HTTPException(status_code=404, detail="Request not found")
     if r[0]["status"] != "completed":
         raise HTTPException(status_code=409, detail="You can rate the job once it is done")
+    first = r[0].get("rated_at")
+    if r[0].get("rating") and first:   # a rating can be corrected for a few minutes, then it is final
+        try:
+            at = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        except Exception:
+            at = datetime.now(timezone.utc) - timedelta(days=1)
+        if datetime.now(timezone.utc) - at > timedelta(minutes=RATING_EDIT_MIN):
+            raise HTTPException(status_code=409, detail="Your rating is final. Thank you for it.")
     try:
-        db.table("service_requests").update({"rating": body.rating, "rated_at": datetime.now(pr.CHI).isoformat()}).eq("id", request_id).execute()
+        upd = {"rating": body.rating}
+        if not first:
+            upd["rated_at"] = datetime.now(timezone.utc).isoformat()   # the 5 minutes count from the first rating
+        db.table("service_requests").update(upd).eq("id", request_id).execute()
     except Exception as e:
         fail("RATING_ERROR", e, "Could not save your rating")
     if body.rating <= 3:
         push("Low rating", f"A customer rated a job {body.rating} of 5. Check it in Dispatch.", role="admin", tag="rating-" + request_id)
-    return {"status": "ok", "rating": body.rating}
+    return {"status": "ok", "rating": body.rating, "rated_at": first or upd.get("rated_at")}
 
 
 @app.post("/requests/{request_id}/assign")
