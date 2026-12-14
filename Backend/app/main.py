@@ -405,6 +405,51 @@ class PushOff(BaseModel):
     endpoint: str = Field(min_length=10, max_length=1000)
 
 
+# --------------------------------------------------
+# SIGN-IN HANDOFF: Safari -> the app on the iPhone Home Screen
+# --------------------------------------------------
+import re as _re
+_HANDOFF_CODE = _re.compile(r"^[A-Za-z0-9_-]{24,64}$")
+HANDOFF_TTL_MIN = 15
+
+
+class HandoffBody(BaseModel):
+    refresh_token: str = Field(min_length=8, max_length=4000)
+
+
+@app.post("/auth/handoff/{code}")
+def handoff_put(code: str, body: HandoffBody, user=Depends(get_user)):
+    """Safari opened the sign-in link: it proves the session with its access token and leaves the refresh token here."""
+    if not _HANDOFF_CODE.match(code):
+        raise HTTPException(status_code=400, detail="Invalid code")
+    try:
+        old = (datetime.now(timezone.utc) - timedelta(minutes=HANDOFF_TTL_MIN)).isoformat()
+        db.table("auth_handoffs").delete().lt("created_at", old).execute()
+        db.table("auth_handoffs").upsert({"code": code, "refresh_token": body.refresh_token, "user_id": user["id"],
+                                          "created_at": datetime.now(timezone.utc).isoformat()}, on_conflict="code").execute()
+    except Exception as e:
+        fail("HANDOFF_PUT_ERROR", e, "Could not pass the sign-in to the app")
+    return {"status": "ok"}
+
+
+@app.get("/auth/handoff/{code}")
+def handoff_get(code: str):
+    """The Home Screen app asks with its own random code. One time only, and only for a few minutes."""
+    if not _HANDOFF_CODE.match(code):
+        raise HTTPException(status_code=400, detail="Invalid code")
+    try:
+        rows = db.table("auth_handoffs").select("refresh_token,created_at").eq("code", code).limit(1).execute().data
+    except Exception as e:
+        fail("HANDOFF_GET_ERROR", e, "Could not check the sign-in")
+    if not rows:
+        raise HTTPException(status_code=404, detail="Not signed in yet")
+    db.table("auth_handoffs").delete().eq("code", code).execute()
+    made = datetime.fromisoformat(rows[0]["created_at"].replace("Z", "+00:00"))
+    if datetime.now(timezone.utc) - made > timedelta(minutes=HANDOFF_TTL_MIN):
+        raise HTTPException(status_code=410, detail="That sign-in expired. Ask for a new link.")
+    return {"refresh_token": rows[0]["refresh_token"]}
+
+
 @app.get("/push/key")
 def push_key():
     return {"key": VAPID_PUBLIC, "enabled": bool(webpush and VAPID_PUBLIC and VAPID_PRIVATE)}
