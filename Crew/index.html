@@ -436,6 +436,7 @@ function viewJobs(){
 }
 
 function viewQueue(){
+ if(LIVE&&P.verified===false&&!ui.queue.length)return `<section class="card ring"><b>Your account is being verified</b><div class="sm muted">Before you can see and take jobs, TAZK checks your identity and background. We will tell you as soon as you are approved. Jobs dispatch assigns to you directly will still show up here.</div></section>`;
  const open=LIVE&&JOBX.avail.length?`<div class="row between"><h2>Open jobs</h2><span class="muted sm">${JOBX.avail.length} waiting</span></div>${JOBX.avail.map(openCard).join('')}`:'';
  if(!ui.queue.length)return `<div class="card"><div class="row"><span class="pill"><span class="dotlive"></span>Dispatch</span><span class="muted sm">${LIVE?(JOBX.avail.length?'Take an open job below, or wait for dispatch to assign one.':'No jobs right now. New ones show up here by themselves.'):'Waiting for your next assignment. It will show up here with its time window.'}</span></div></div>${open}`;
  return `<div class="row between"><h2>Your assignments</h2><span class="muted sm">${ui.queue.length} job${ui.queue.length>1?'s':''}</span></div>${ui.queue.map(assignCard).join('')}${open}`;
@@ -631,6 +632,7 @@ function viewAuth(){
   <form data-form="auth" data-act="auapplygo" class="col" novalidate>
    <label class="lab" for="apn">Full name</label><input type="text" id="apn" data-i="apName" autocomplete="name" value="${esc(au.apName)}">
    <label class="lab" for="apph">Phone number</label><input type="text" id="apph" data-i="apPhone" inputmode="tel" autocomplete="tel-national" value="${esc(au.apPhone)}">
+   <input type="text" id="apweb" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
    ${LIVE?`<label class="lab" for="ape">Email</label><input type="text" id="ape" data-i="apEmail" inputmode="email" autocomplete="email" autocapitalize="none" value="${esc(au.apEmail||'')}">`:''}
    <label class="lab" for="apz">Home base</label><select id="apz" data-c="apzone">${ZN.map(z=>`<option ${z===au.apZone?'selected':''}>${z}</option>`).join('')}</select>
    ${err}<button class="btn lime">Send application</button></form>`);
@@ -810,7 +812,7 @@ async function refreshJobs(initial){
    if(msg){chime();buzz([250,90,250,90,400]);toast(msg,7000);flashTitle('New job · TAZK Crew')}
   }
   P.history=mine.filter(j=>j.status==='completed').map(h=>({id:h.id,svc:h.svc,title:h.t,price:h.price,zone:h.zone,pay:h.pay,at:h.completed||h.created,payout:payout(h.price),lvl:h.lvl})).sort((a,b)=>b.at-a.at);
-  P.cash=+res[1].cash_owed||0;if(initial)P.online=!!res[1].online;
+  P.cash=+res[1].cash_owed||0;P.verified=res[1].verified!==false;if(initial)P.online=!!res[1].online;
   ST=res[2];
   const cnt={standard:0,active:0,vip:0};all.filter(j=>j.svc==='snow'&&j.status!=='completed'&&j.status!=='cancelled').forEach(j=>{cnt[j.lvl||'standard']++});STORM.crew=cnt;
   if(ST&&ST.active){STORM.inches=ST.inches;STORM.hours=Math.round(ST.hours_to||0)}
@@ -912,7 +914,7 @@ if(LIVE)Object.assign(H,{
   if(!okEmail((au.apEmail||'').trim())){au.err='Enter a valid email. You will use it to create your account.';render();return}
   au.busy=true;au.err='';
   try{
-   const r=await fetch(API_URL+'/crew/applications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({full_name:au.apName.trim(),phone:digits(au.apPhone),email:au.apEmail.trim().toLowerCase(),zone:au.apZone})});
+   const r=await fetch(API_URL+'/crew/applications',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({full_name:au.apName.trim(),phone:digits(au.apPhone),email:au.apEmail.trim().toLowerCase(),zone:au.apZone,website:(document.getElementById('apweb')||{}).value||undefined})});
    if(!r.ok)throw new Error(r.status===429?'Too many applications. Try again later.':'Could not send the application. Try again.');
    au.busy=false;au.step='applied';render();window.scrollTo(0,0)
   }catch(e){au.busy=false;au.err=/Failed to fetch|NetworkError/i.test(e.message)?'Could not reach TAZK. Try again.':e.message;render()}},
