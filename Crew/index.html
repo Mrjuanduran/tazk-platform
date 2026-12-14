@@ -926,6 +926,9 @@ if(LIVE)Object.assign(H,{
   catch(e){toast(e.code===409?'Someone else just took that job.':e.message)}
   refreshJobs(false)},
  cant:async a=>{toast('Tell dispatch if you cannot make it. They will reassign this job.')},
+ cant:async a=>{const o=ui.queue[+a.i];if(!o||o.busy)return;o.busy=true;
+  try{await api('/requests/'+o.id+'/release',{method:'POST'})}catch(e){o.busy=false;toast(e.message);return}
+  ui.queue=ui.queue.filter(x=>x.id!==o.id);render();toast('Handed back. Dispatch was told and will find another operator.');refreshJobs(false)},
  start:async a=>{const o=ui.queue[+a.i];if(!o)return;
   try{await api('/requests/'+o.id+'/status',{method:'PATCH',body:{status:'en_route'}})}catch(e){toast(e.message);return}
   ui.queue.splice(+a.i,1);ui.active=mkActive(o);render();window.scrollTo(0,0)},
