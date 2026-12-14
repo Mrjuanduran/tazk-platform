@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#0B0B0B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230B0B0B'/%3E%3Crect x='20' y='20' width='24' height='24' rx='6' fill='%23C8F23A'/%3E%3C/svg%3E">
 <title>TAZK Admin</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -229,11 +231,34 @@ function detect(d){
  const st=d.storm||{};
  if(st.active&&(!os.active||os.key!==st.key))pushNote('storm','Snow in the forecast: '+st.inches+' in'+(st.hours_to>0?', starting in about '+Math.round(st.hours_to)+' h':', snowing now'));
  else if(st.active&&os.active&&os.phase!==st.phase){if(st.phase==='during')pushNote('storm','Snow has started');else if(st.phase==='after')pushNote('storm','Snow has stopped. The '+S.cfg.snowWindowHours+' hour clearing window is running')}}
+let PUSH='off';
+const b64u=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0))};
+const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&/^https?:/.test(location.protocol);
+try{if(pushOK()&&window.top===window.self)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
+async function pushSync(ask){
+ if(!LIVE||!SES)return PUSH;
+ if(!pushOK())return PUSH='unsupported';
+ if(Notification.permission==='denied')return PUSH='blocked';
+ if(Notification.permission!=='granted'){if(!ask)return PUSH='off';const perm=await Notification.requestPermission();if(perm!=='granted')return PUSH=perm==='denied'?'blocked':'off'}
+ try{const reg=await navigator.serviceWorker.ready,k=await api('/push/key');
+  if(!k.enabled||!k.key)return PUSH='server-off';
+  let sub=await reg.pushManager.getSubscription();
+  if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(k.key)});
+  const j=sub.toJSON();await api('/push/subscribe',{method:'POST',body:{endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth}});
+  return PUSH='on'}catch(e){return PUSH='off'}}
+function pushLine(){
+ if(!LIVE)return '';
+ if(PUSH==='on')return '<div class="sm muted">Push alerts are on for this device, even with this tab closed.</div>';
+ if(PUSH==='blocked')return '<div class="sm muted">Alerts are blocked in this browser. Allow notifications for this site in the browser settings.</div>';
+ if(PUSH==='server-off')return '<div class="sm muted">Push is not set up on the server yet (VAPID keys in Render).</div>';
+ if(PUSH==='unsupported')return '<div class="sm muted">This browser cannot receive push alerts. On iPhone, add this page to the Home Screen first.</div>';
+ return '<button class="btn sm" data-a="pushon">Get alerts on this device, even with the tab closed</button>';
+}
 function bellHtml(){
  const can='Notification' in window&&Notification.permission==='default';
  return `<button class="bell" data-a="bell" aria-label="Notifications${UNREAD?', '+UNREAD+' new':''}" aria-expanded="${!!ui.bellOpen}">${ic('bell',20)}${UNREAD?`<span class="badge">${UNREAD}</span>`:''}</button>
  ${ui.bellOpen?`<section class="npanel" role="dialog" aria-label="Notifications"><div class="row between"><h3>Notifications</h3><button class="btn ghost sm" data-a="snd" aria-pressed="${SND}">Sound ${SND?'on':'off'}</button></div>
-  ${can?'<button class="btn sm" data-a="dn">Also alert me when this tab is in the background</button>':''}
+  ${LIVE?pushLine():(can?'<button class="btn sm" data-a="dn">Also alert me when this tab is in the background</button>':'')}
   ${NOTES.length?NOTES.map(n=>`<div class="nitem"><span class="ni">${ic(NKIND[n.kind]||'bell',16)}</span><div style="min-width:0;flex:1"><div>${esc(n.text)}</div><div class="sm muted">${ago(n.t)}</div></div></div>`).join(''):'<div class="muted sm">Nothing yet. New jobs, crew going online and snow alerts show up here.</div>'}</section>`:''}
  ${ui.banner&&!ui.bellOpen?`<div class="nbar" role="status"><span class="ni">${ic(NKIND[ui.banner.kind]||'bell',14)}</span><span>${esc(ui.banner.text)}</span></div>`:''}`}
 function applyDash(d){
@@ -249,8 +274,8 @@ function applyDash(d){
  S.jobs=(d.jobs||[]).filter(j=>j.status!=='cancelled'&&j.svc).map(j=>({id:j.id,customer:j.customer,svc:j.svc,
   title:(SVN[j.svc]||j.svc_name)+(j.svc==='snow'?'':(j.size&&SZ[j.size]?' · '+SZ[j.size]:'')),zone:j.zone,address:j.address,price:j.price,status:ST_MAP[j.status]||'dispatching',crew:j.crew_id||null,
   when:j.svc==='snow'?'Next storm':({asap:'ASAP',today:'Today',tomorrow:'Tomorrow',date:'Scheduled'}[j.when_mode]||'Tomorrow'),lvl:j.svc==='snow'?(j.level||'standard'):null,
-  pass:j.pass_id?'pass':null,at:Date.parse(j.created_at)||Date.now()}));
- S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone,verified:!!x.verified}));
+  pass:j.pass_id?'pass':null,rating:j.rating||null,at:Date.parse(j.created_at)||Date.now()}));
+ S.crew=(d.crew||[]).map(x=>({id:x.id,n:x.name,online:x.online,jobs:x.jobs_done,earn:0,cash:x.cash_owed,zone:x.zone||'—',phone:x.phone,verified:!!x.verified,rating:x.rating_avg,nr:x.ratings||0}));
  S.apps=(d.applications||[]).map(a=>({id:a.id,n:a.full_name,phone:a.phone,email:a.email,skills:a.skills||'—',zone:a.zone||'—',st:'new'}));
  S.buyers=(d.passes||[]).map(p=>({id:p.id,n:p.customer,type:p.type,used:p.storms_used||0,zone:'',paid:+p.price||0}));
  S.customers=d.customers||[];S.rev=d.revenue_7d||S.rev;
@@ -317,11 +342,12 @@ function jobRow(j){
  const [lab,cls]=STATUS[j.status];
  const lv=j.lvl?S.cfg.snow.levels[j.lvl].n:'';
  return `<div class="card line"><div class="row between wrap"><div style="min-width:0"><b>${esc(j.title)}</b><div class="sm muted">${esc(j.customer)} · ${esc(j.zone)} · ${esc(j.when)}${lv?' · '+esc(lv):''}</div></div>
-  <div class="row"><span class="pill ${cls}">${lab}</span><b class="num">${money(j.price)}</b></div></div>
+  <div class="row">${j.rating?`<span class="pill" title="Customer rating">&#9733; ${+j.rating}</span>`:''}<span class="pill ${cls}">${lab}</span><b class="num">${money(j.price)}</b></div></div>
   ${j.pass?`<div class="row wrap"><span class="pill">${LIVE?'Season Pass':(j.pass==='vip'?'VIP All-Access':'Season Pass')}${j.passN?' · storm '+j.passN:''}</span><span class="sm muted">Prepaid with the pass</span></div>`:''}
   <div class="row wrap">
-   <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'?'disabled':''}><option value="" ${LIVE&&j.crew?'disabled':''}>Unassigned</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${c.verified?'✓ ':''}${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
+   <div class="field" style="flex:1;min-width:150px"><label class="sr lab" for="as-${j.id}">Crew</label><select id="as-${j.id}" data-c="assign" data-i="${j.id}" ${j.status==='done'||(LIVE&&j.status==='working')?'disabled':''}><option value="">${LIVE&&j.crew?'Unassign (back to open jobs)':'Unassigned'}</option>${S.crew.map(c=>`<option value="${c.id}" ${j.crew===c.id?'selected':''}>${c.verified?'✓ ':''}${esc(c.n)}${c.online?'':' (offline)'}</option>`).join('')}</select></div>
    ${j.status!=='done'&&!(LIVE&&(j.status==='dispatching'||j.status==='working'))?`<button class="btn sm" data-a="adv" data-i="${j.id}" ${j.status==='dispatching'&&!j.crew?'disabled':''}>${{dispatching:'Assign',assigned:'Mark on the way',enroute:'Mark working',working:'Mark done'}[j.status]}</button>`:''}
+   ${LIVE&&j.status!=='done'?(ui.cancelAsk===j.id?`<span class="sm">Cancel this job?</span><button class="btn sm" data-a="cxlyes" data-i="${j.id}">Yes, cancel</button><button class="btn sm ghost" data-a="cxlno">Keep it</button>`:`<button class="btn sm ghost" data-a="cxl" data-i="${j.id}">Cancel job</button>`):''}
    ${LIVE&&j.address?`<div class="sm muted" style="flex-basis:100%">${esc(j.address)}</div>`:''}
   </div></div>`;
 }
@@ -364,8 +390,8 @@ function viewStorm(){
 }
 function viewCrew(){
  return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash. Mark someone verified only after their identity and background check are done: customers see a check next to their name.</div></div></div>
- <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th>${LIVE?'<th>Verified</th>':''}<th></th></tr></thead><tbody>
- ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
+ <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th>${LIVE?'<th>Rating</th><th>Verified</th>':''}<th></th></tr></thead><tbody>
+ ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td class="num">${c.rating?'&#9733; '+c.rating+' <span class="sm muted">('+c.nr+')</span>':'—'}</td><td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
  <section class="card line"><div class="row between"><h3>Crew applications</h3><span class="muted sm">Partner Pros are closed for now</span></div>
  ${S.apps.filter(a=>a.st==='new').map(a=>`<div class="li"><div><b>${esc(a.n)}</b><div class="sm muted">${esc(a.phone)}${a.email?' · '+esc(a.email):''} · ${esc(a.zone)} · ${esc(a.skills)}</div></div><div class="row"><button class="btn sm" data-a="appok" data-i="${a.id}">Approve</button><button class="btn sm ghost" data-a="appno" data-i="${a.id}">Decline</button></div></div>`).join('')||'<div class="muted">No new applications.</div>'}</section>`;
 }
@@ -442,6 +468,10 @@ const A={
  bell:()=>{ui.bellOpen=!ui.bellOpen;if(ui.bellOpen){UNREAD=0;ui.banner=null;stopFlash()}ac();render()},
  snd:()=>{SND=!SND;try{localStorage.setItem('tazk-admin-snd',SND?'1':'0')}catch(e){}if(SND)chime();render()},
  dn:()=>{try{Notification.requestPermission().then(()=>render())}catch(e){}},
+ pushon:async()=>{await pushSync(true);render();toast(PUSH==='on'?'Alerts are on for this device':'Alerts are not on yet')},
+ cxl:a=>{ui.cancelAsk=a.i;render()},
+ cxlno:()=>{ui.cancelAsk=null;render()},
+ cxlyes:a=>{ui.cancelAsk=null;act(()=>api('/requests/'+a.i+'/status',{method:'PATCH',body:{status:'cancelled'}}),'Job cancelled. The customer and the operator were told.')},
  capon:()=>{S.cfg.capacity.enabled=!S.cfg.capacity.enabled;render();pushCfg()},
  passout:()=>{S.cfg.pass.soldOut=!S.cfg.pass.soldOut;render();pushCfg()},
  wlopen:a=>{act(()=>api('/admin/waitlist/'+a.i,{method:'PATCH',body:{status:'notified'}}),'Customer notified')},
@@ -472,7 +502,8 @@ turnin:a=>{const c=S.crew.find(x=>x.id===a.i);if(LIVE&&c){act(()=>api('/admin/cr
 const num=(v,min)=>{const n=parseFloat(v);return isFinite(n)?Math.max(min,n):min};
 const C={
  assign:t=>{const j=S.jobs.find(x=>x.id===t.dataset.i);if(!j)return;
-  if(LIVE){if(t.value)act(()=>api('/requests/'+j.id+'/assign',{method:'POST',body:{crew_user_id:t.value}}),'Assigned to '+crewName(t.value));else render();return}j.crew=t.value||null;if(!j.crew&&j.status!=='dispatching')j.status='dispatching';
+  if(LIVE){if(t.value)act(()=>api('/requests/'+j.id+'/assign',{method:'POST',body:{crew_user_id:t.value}}),(j.crew?'Moved to ':'Assigned to ')+crewName(t.value));
+   else if(j.crew)act(()=>api('/requests/'+j.id+'/release',{method:'POST'}),'Back in open jobs. The operator was told.');else render();return}j.crew=t.value||null;if(!j.crew&&j.status!=='dispatching')j.status='dispatching';
   if(j.crew&&j.status==='dispatching')j.status='assigned';log(j.title+' assigned to '+crewName(j.crew));save();render()},
  inches:t=>{S.inches=num(t.value,.1);save();render()},hoursTo:t=>{S.hoursTo=num(t.value,1);save();render()},
  tier:t=>{S.cfg.snow.tiers[+t.dataset.i].m=num(t.value,1);save();render();pushCfg()},
@@ -496,14 +527,14 @@ document.addEventListener('submit',async e=>{if(e.target.id!=='auf')return;e.pre
   au.busy=true;au.err='';render();
   try{const j=await sbAuth('token?grant_type=password',{email:em,password:pw});setSes(j);
    const me=await api('/me');if(!me||me.role!=='admin'){SES=null;saveSes();au.busy=false;au.pw='';au.err='This account is not an admin.';render();return}
-   auth=true;au.busy=false;au.pw='';LOADED=false;render();await loadDash()}
+   auth=true;au.busy=false;au.pw='';LOADED=false;render();await loadDash();pushSync(false).then(()=>render())}
   catch(x){au.busy=false;au.err=/Invalid login/i.test(x.message)?'Wrong email or password.':x.message;render()}
   return}
  const v=(ui.au.ph||'').trim();if(!/^\d{4}$/.test(v)){ui.au.err='Enter your 4 digit access code.';render();return}
  auth=true;try{localStorage.setItem(AUTH_KEY,'1')}catch(x){}log('Signed in to the admin console');render()});
 if(LIVE){setInterval(()=>{if(auth&&SES)loadDash(true)},10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){stopFlash();if(auth&&SES)loadDash(true)}})}
 render();
-if(LIVE&&auth&&SES)loadDash();
+if(LIVE&&auth&&SES){loadDash();pushSync(false).then(()=>render())}
 })();
 </script>
 </body>
