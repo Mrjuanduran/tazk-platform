@@ -461,6 +461,16 @@ const saveA=()=>{try{localStorage.setItem(AKEY,JSON.stringify(A))}catch(e){}};
 const SKEY='tazk-session-v1';let SES=null,CARD_ON=false;
 try{SES=JSON.parse(localStorage.getItem(SKEY)||'null')}catch(e){SES=null}
 const saveSes=()=>{try{if(SES)localStorage.setItem(SKEY,JSON.stringify(SES));else localStorage.removeItem(SKEY)}catch(e){}};
+// LOGIN_CODE=false: the email carries a sign-in link (works with Supabase's built-in email).
+// LOGIN_CODE=true: the email carries a code. Turn it on after custom SMTP is set up and the templates show {{ .Token }}.
+const LOGIN_CODE=false;
+const PKEY='tazk-pending-v1';let FROM_LINK=null;
+const readPending=()=>{try{const p=JSON.parse(localStorage.getItem(PKEY)||'null');return p&&Date.now()-p.at<2*3600e3?p:null}catch(e){return null}};
+const savePending=p=>{try{p?localStorage.setItem(PKEY,JSON.stringify(Object.assign({at:Date.now()},p))):localStorage.removeItem(PKEY)}catch(e){}};
+(()=>{try{const h=new URLSearchParams((location.hash||'').slice(1));
+ if(h.get('access_token')){SES={access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000};saveSes();FROM_LINK='ok'}
+ else if(h.get('error')||h.get('error_description'))FROM_LINK='error';
+ if(FROM_LINK)history.replaceState(null,'',location.pathname+location.search)}catch(e){}})();
 async function sbAuth(path,body){
  const r=await fetch(SB_URL+'/auth/v1/'+path,{method:'POST',headers:{'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
  const j=await r.json().catch(()=>({}));
@@ -621,6 +631,7 @@ const opOf=j=>LIVE?(j.operator?{name:j.operator.name,verified:!!j.operator.verif
 const VCHK='<svg class="vchk" width="18" height="18" viewBox="0 0 24 24" role="img" aria-label="Verified operator"><title>Verified operator</title><circle cx="12" cy="12" r="11" fill="#C8F23A" stroke="#0B0B0B" stroke-width="1.6"/><path d="M7 12.5l3.2 3.2L17 8.8" fill="none" stroke="#0B0B0B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const initials=n=>n.split(/[\s.&]+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase();
 const myJobs=()=>S.jobs.filter(j=>j.mine);
+const closed=j=>j.status==='done'||j.status==='cancelled';
 function orders(){
  const m={};myJobs().forEach(j=>{(m[j.order]=m[j.order]||[]).push(j)});
  return Object.values(m).sort((a,b)=>b[0].created-a[0].created);
@@ -671,7 +682,7 @@ async function loadForecast(){
  if(!typing())render();
 }
 function stormPlan(inches,sim){
- const mine=S.jobs.filter(j=>j.mine&&j.svc==='snow'&&j.status!=='done').length;
+ const mine=S.jobs.filter(j=>j.mine&&j.svc==='snow'&&!closed(j)).length;
  const others=sim?Math.round(8+inches*10):(SNOW_OPS.pendingJobs||0);
  const hrs=(others+mine)/(SNOW_OPS.crews*SNOW_OPS.perCrewHour);
  const delay=hrs>SNOW_WINDOW_HOURS||inches>=8;
@@ -750,7 +761,7 @@ function noteJob(j){
 }
 function stormCard(){
  const s=storm();if(!s)return '';
- const mine=S.jobs.find(j=>j.mine&&j.svc==='snow'&&j.status!=='done');
+ const mine=S.jobs.find(j=>j.mine&&j.svc==='snow'&&!closed(j));
  return `<section class="card storm" role="status">
   <div class="row"><span class="ico">${ic('snow',24)}</span><div><b style="font-size:17px">Snow ${s.day}. We're ready.</b>
   <div class="sm muted">About ${fmtIn(s.inches)} in ${esc(A.city)}${s.start?', '+s.start+' to '+s.end:''}.${s.sim?' (demo)':''}</div></div></div>
@@ -759,12 +770,12 @@ function stormCard(){
   ${mine?`<button class="btn ghost" data-a="track" data-o="${mine.order}">Follow your snow visit</button>`:`<button class="btn lime" data-a="snow" data-v="drive">Reserve snow removal</button>`}</section>`;
 }
 function delayNote(j){
- if(j.svc!=='snow'||j.status==='done')return '';
+ if(j.svc!=='snow'||closed(j))return '';
  const s=storm();if(!s||!s.delay)return '';
  return `<div class="warn">${ic('alert',20)}<div><b>Delay notice</b><div class="sm">Heavy snow and many pending jobs. We expect to reach you about ${s.lo} to ${s.hi} hours after the snow stops. We will keep updating you here.</div></div></div>`;
 }
 function statusText(){
- const mine=myJobs(),open=mine.filter(j=>j.status!=='done');
+ const mine=myJobs(),open=mine.filter(j=>!closed(j));
  if(!open.length){const last=mine.slice().sort((a,b)=>b.created-a.created)[0];return last?'You have no active services. Your last one, '+SVC[last.svc].name+', is complete.':'You have no active services yet. Tap Home to book one.'}
  return 'Here is where things stand. '+open.map(j=>{const p=opOf(j);
   const eta=Math.max(1,Math.round(((j.dist||1)*4+3)*(1-prog(j))));
@@ -901,17 +912,18 @@ function viewLogin(){
  const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
  const back=`<div class="row" style="padding-top:max(16px,env(safe-area-inset-top,0px))"><button class="x" data-a="${code?'lchange':'lback'}" aria-label="Back">${ic('back',20)}</button></div>`;
  if(code)return `<div class="wel">${back}
-  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.</div></div>
-  <form data-form="auth" data-act="lverify" class="col" novalidate>
+  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">${LOGIN_CODE?`We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.`:`We sent a sign-in link to <b>${esc(au.email)}</b>. Open the email on this phone and tap <b>Sign in</b>.${forBook?' Your quote will be waiting here.':''}`}</div></div>
+  ${LOGIN_CODE?'':`<div class="card line"><div class="sm muted">Do not see it? Check spam or promotions. The link works once and expires in 1 hour.</div></div>${err}`}
+  ${!LOGIN_CODE?'':`<form data-form="auth" data-act="lverify" class="col" novalidate>
    <label class="sr" for="lcode">Code</label><input type="text" id="lcode" class="otp" data-i="lCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code" value="${esc(au.code)}">
-   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'One moment...':(forBook?'Verify and book':'Verify')}</button></form>
-  <button class="linkb" data-a="lresend">Send a new code</button>
+   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'One moment...':(forBook?'Verify and book':'Verify')}</button></form>`}
+  <button class="linkb" data-a="lresend">${LOGIN_CODE?'Send a new code':'Send a new link'}</button>
   <button class="linkb" data-a="lchange">Use a different email</button></div>`;
  return `<div class="wel">${back}
-  <div class="col" style="gap:6px"><h1>${forBook?'Last step: your email':'Sign in to TAZK'}</h1><div class="muted">${forBook?'We email you a code to confirm your booking. No password needed.':'We email you a code. No password needed.'}</div></div>
+  <div class="col" style="gap:6px"><h1>${forBook?'Last step: your email':'Sign in to TAZK'}</h1><div class="muted">${forBook?'We email you a '+(LOGIN_CODE?'code':'sign-in link')+' to confirm your booking. No password needed.':'We email you a '+(LOGIN_CODE?'code':'sign-in link')+'. No password needed.'}</div></div>
   <form data-form="auth" data-act="lgo" class="col" novalidate>
    <label class="sr" for="lem">Email</label><input type="text" id="lem" data-i="auEmail" inputmode="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="Email address" value="${esc(au.email)}">
-   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'Sending...':'Email me a code'}</button></form>
+   ${err}<button class="btn" ${au.busy?'disabled':''}>${au.busy?'Sending...':(LOGIN_CODE?'Email me a code':'Email me a sign-in link')}</button></form>
   <div class="sm muted">By continuing you agree to TAZK's terms and privacy policy.</div></div>`;
 }
 function viewAuth(){
@@ -1043,7 +1055,7 @@ function batteryCard(){
  </section>`;
 }
 function viewHome(){
- const open=orders().filter(o=>o.some(j=>j.status!=='done'));
+ const open=orders().filter(o=>o.some(j=>!closed(j)));
  return `
  <section class="col" style="gap:14px">
   <div class="tagline"><b>TAZK!</b> Life happens. We handle it.</div>
@@ -1054,7 +1066,7 @@ function viewHome(){
  ${open.map(o=>`<button class="card inv" style="border:0;text-align:left" data-a="track" data-o="${o[0].order}">
    <div class="row between"><span class="pill"><span class="dotlive"></span>In progress</span><span class="sm muted">${o.length} job${o.length>1?'s':''}</span></div>
    <div class="b" style="font-size:17px">${o.map(j=>SVC[j.svc].short).join(' + ')}</div>
-   <div class="sm muted">${STATUS[o.find(j=>j.status!=='done').status]}. Tap to follow.</div></button>`).join('')}
+   <div class="sm muted">${STATUS[o.find(j=>!closed(j)).status]}. Tap to follow.</div></button>`).join('')}
  <section class="col"><h2>Services</h2>
   ${snowHero()}
   ${batteryCard()}
@@ -1162,6 +1174,7 @@ function mapSvg(j){
 }
 
 function stepsFor(j){
+ if(j.status==='cancelled')return '<div class="sm muted">This booking was cancelled. Nothing is due.</div>';
  const idx={dispatching:0,nopro:0,offered:0,enroute:2,working:3,done:4}[j.status];
  const labels=['Booked, price locked','Operator assigned','On the way','Working on it','Done, you are all set'];
  return `<div class="steps">${labels.map((l,i)=>{
@@ -1187,6 +1200,7 @@ function jobCard(j){
   ${delayNote(j)}
   ${stepsFor(j)}
   ${j.pay?`<div class="row sm">${ic(j.pay==='onsite'?'cash':'card',18)}<span class="muted">${j.pay==='onsite'?'Pay on site: you pay your operator '+money(j.price)+' when the job is done.':'Card in the app. Demo: nothing is charged.'}</span></div>`:''}
+  ${LIVE&&['pending','confirmed','assigned'].includes(j.srv)?(ui.cancelAsk===j.id?`<div class="row wrap" style="gap:8px"><span class="sm">Cancel this booking?</span><button class="btn sm2" data-a="cxlyes" data-j="${j.id}" ${j.busy?'disabled':''}>Yes, cancel</button><button class="btn sm2 ghost" data-a="cxlno">Keep it</button></div>`:`<button class="linkb" data-a="cxl" data-j="${j.id}">Cancel booking</button>`):''}
   ${j.status==='done'?`<div class="col" style="gap:8px"><div class="lab">${j.rating?'Your rating':'Rate this job'}</div>
    <div class="stars">${[1,2,3,4,5].map(n=>`<button class="${j.rating>=n?'on':''}" data-a="rate" data-j="${j.id}" data-n="${n}" aria-label="${n} star${n>1?'s':''}">${ic('star',22)}</button>`).join('')}</div>
    ${j.rating?'<div class="sm muted">Thanks, your review helps us keep quality high.</div>':''}</div>`:''}
@@ -1259,10 +1273,10 @@ function viewTrack(){
 function viewActivity(){
  const os=orders();
  return `<h1>Activity</h1>${os.length?os.map(o=>{
-  const done=o.every(j=>j.status==='done');
+  const done=o.every(closed),cx=o.every(j=>j.status==='cancelled');
   return `<button class="card" style="border:0;text-align:left" data-a="track" data-o="${o[0].order}">
    <div class="row between"><b>${o.map(j=>SVC[j.svc].short).join(' + ')}</b><b class="num">${money(o.reduce((a,j)=>a+j.price,0))}</b></div>
-   <div class="row between"><span class="pill ${done?'ok':''}">${done?'Completed':'In progress'}</span><span class="sm muted">${new Date(o[0].created).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></div></button>`}).join('')
+   <div class="row between"><span class="pill ${done?'ok':''}">${cx?'Cancelled':done?'Completed':'In progress'}</span><span class="sm muted">${new Date(o[0].created).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></div></button>`}).join('')
   :`<div class="card"><b>No jobs yet</b><div class="sm muted">Book your first service and it will show up here with live tracking.</div><button class="btn" data-a="home">Browse services</button></div>`}`;
 }
 
@@ -1358,7 +1372,7 @@ function mapJob(r){
  const wm=r.when_mode;
  const whenT=svc==='snow'?'Next storm':wm==='asap'?'ASAP':wm==='today'?'Today':wm==='date'&&r.requested_at?fmtDate(String(r.requested_at).slice(0,10)):'Tomorrow';
  return {id:r.id,order:o.batch||r.id,svc,sizeLabel,extras,price:+r.price||0,zone:r.zone||r.city||'',address:r.address||'',whenText:whenT,
-  status:SRV_STATUS[r.status]||'dispatching',t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,lastMsg:r.last_msg||null,created:Date.parse(r.created_at)||Date.now(),
+  status:SRV_STATUS[r.status]||'dispatching',srv:r.status,rating:+r.rating||0,t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,lastMsg:r.last_msg||null,created:Date.parse(r.created_at)||Date.now(),
   doneAt:r.completed_at?Date.parse(r.completed_at):undefined,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
   storm:svc==='snow'&&st?{mult:st.active?st.mult:1,tier:st.active?st.tier:'No snow forecast',phase:st.phase,inches:st.inches,lvl:r.level||'standard'}:null}
 }
@@ -1368,7 +1382,7 @@ async function refreshJobs(initial){
  try{
   const rows=await api('/requests'),rt=rtLoad(),prev={};S.jobs.forEach(j=>{prev[j.id]=j});
   const before=S.jobs.map(j=>j.id+j.status+j.price).join('|');
-  S.jobs=rows.map(mapJob).filter(Boolean).map(j=>{j.rating=rt[j.id]||0;j.noted=prev[j.id]?prev[j.id].noted:(initial?j.status:undefined);return j});
+  S.jobs=rows.map(mapJob).filter(Boolean).map(j=>{j.rating=j.rating||rt[j.id]||0;j.noted=prev[j.id]?prev[j.id].noted:(initial?j.status:undefined);return j});
   const after=S.jobs.map(j=>j.id+j.status+j.price).join('|');
   save();if(before!==after&&!typing())render();
  }catch(e){if(e.code===401||e.code===403)forceOut(e.message)}
@@ -1401,6 +1415,15 @@ function reqBody(d,l,batch,pay){
  if(svc==='snow')b.level=it.lvl||'standard';
  else{b.when_mode=d.when;if(d.when==='date'&&d.date)b.requested_at=new Date(d.date+'T09:00:00').toISOString()}
  return b}
+async function afterSignIn(email,next,autoBook){
+ if(email)A.email=email;A.signedIn=true;saveA();ui.loginNext=null;ui.au=newAu();savePending(null);
+ if(next==='book')ui.screen='quote';else{ui.screen='home';if(next&&next.tab)ui.tab=next.tab}
+ await bootLive();window.scrollTo(0,0);
+ if(next==='book'&&A.signedIn&&ui.screen==='quote'){if(autoBook)bookLive();else toast('You are signed in. Check your quote and tap Book.')}
+}
+window.addEventListener('storage',e=>{   // the link was opened in another tab of this browser: pick up the session here too
+ if(!LIVE||e.key!==SKEY||!e.newValue||SES)return;try{SES=JSON.parse(e.newValue)}catch(x){return}
+ if(SES&&ui.screen==='login')afterSignIn(ui.au.email,ui.loginNext,false)});
 function goLogin(next){ui.loginFrom=ui.screen==='login'?(ui.loginFrom||'home'):ui.screen;ui.loginNext=next||null;ui.au=newAu();ui.screen='login';render();window.scrollTo(0,0);focusSoon('#lem')}
 async function bootGuest(){
  try{const [svc,cfg]=await Promise.all([api('/services',{anon:true}),api('/config',{anon:true})]);applyConfig(cfg,svc);render()}catch(e){}
@@ -1546,19 +1569,16 @@ lback:()=>{ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginFrom||'home';render
  lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase();
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();focusSoon('#lem');return}
   au.busy=true;au.err='';render();
-  try{await sbAuth('otp',{email:em,create_user:true});au.email=em;au.lstep='code';au.code='';au.busy=false;render();focusSoon('#lcode')}
+  try{savePending({next:ui.loginNext,email:em,draft:ui.draft});
+   await sbAuth('otp?redirect_to='+encodeURIComponent(location.origin+location.pathname),{email:em,create_user:true});au.email=em;au.lstep='code';au.code='';au.busy=false;render();focusSoon('#lcode')}
   catch(e){au.busy=false;au.err=/rate|too many|seconds/i.test(e.message)?'Too many codes requested. Wait a minute and try again.':e.message;render()}},
- lresend:async()=>{const au=ui.au;try{await sbAuth('otp',{email:au.email,create_user:true});au.err='';render();toast('New code sent to '+au.email)}catch(e){au.err=/rate|too many|seconds/i.test(e.message)?'Wait a minute before asking for another code.':e.message;render()}},
+ lresend:async()=>{const au=ui.au;try{await sbAuth('otp?redirect_to='+encodeURIComponent(location.origin+location.pathname),{email:au.email,create_user:true});au.err='';render();toast((LOGIN_CODE?'New code':'New link')+' sent to '+au.email)}catch(e){au.err=/rate|too many|seconds/i.test(e.message)?'Wait a minute before asking for another code.':e.message;render()}},
  lverify:async()=>{const au=ui.au;if(au.busy)return;const c=digits(au.code);
   if(c.length<6){au.err='Enter the code from the email.';render();focusSoon('#lcode');return}
   au.busy=true;au.err='';render();
   try{
    const j=await sbAuth('verify',{type:'email',email:au.email,token:c});
-   setSes(j);A.email=au.email;A.signedIn=true;saveA();
-   const next=ui.loginNext;ui.loginNext=null;ui.au=newAu();
-   if(next==='book')ui.screen='quote';else{ui.screen='home';if(next&&next.tab)ui.tab=next.tab}
-   await bootLive();window.scrollTo(0,0);
-   if(next==='book'&&A.signedIn&&ui.screen==='quote')bookLive();
+   setSes(j);await afterSignIn(au.email,ui.loginNext,true);
   }catch(e){au.busy=false;au.err=/expired|invalid|otp/i.test(e.message)?'That code is wrong or expired. Check the latest email or send a new code.':e.message;render()}},
  auresend:()=>toast(AUTH_DEMO?'Demo: no code was sent. Any 4 digits work.':'Code sent'),
  auname:()=>{const v=(ui.au.nm||'').trim();if(v.length<2){ui.au.err='Enter your name.';render();focusSoon('#aunm');return}A.name=v;saveA();ui.au=newAu();render();window.scrollTo(0,0)},
@@ -1576,7 +1596,15 @@ lback:()=>{ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginFrom||'home';render
  delyes:()=>{if(LIVE){SES=null;saveSes()}try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch(e){}
   S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast(LIVE?'Signed out and local data cleared. To delete your TAZK account, contact us.':'Your account data was deleted')},
  track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
- rate:a=>{const j=S.jobs.find(x=>x.id===a.j);j.rating=+a.n;if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}}save();render()},
+ rate:a=>{const j=S.jobs.find(x=>x.id===a.j);if(!j)return;const prev=j.rating;j.rating=+a.n;
+  if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}
+   api('/requests/'+j.id+'/rating',{method:'POST',body:{rating:j.rating}}).catch(e=>{j.rating=prev;render();toast(e.message)})}
+  save();render()},
+ cxl:a=>{ui.cancelAsk=a.j;render()},
+ cxlno:()=>{ui.cancelAsk=null;render()},
+ cxlyes:async a=>{ui.cancelAsk=null;const j=S.jobs.find(x=>x.id===a.j);if(!j||j.busy)return;j.busy=true;render();
+  try{await api('/requests/'+j.id+'/status',{method:'PATCH',body:{status:'cancelled'}});j.status='cancelled';j.srv='cancelled';save();toast('Booking cancelled. Nothing is due.')}
+  catch(e){toast(e.message)}finally{j.busy=false;render();refreshJobs(false)}},
  plan:a=>{if(LIVE){if(!SES){goLogin({tab:'plans'});return}if(CAP.passOut){api('/waitlist',{method:'POST',body:{kind:'pass',plan:a.p}}).then(()=>{toast('You are on the waitlist. We will tell you when passes open.');return loadCap()}).catch(e=>toast(e.message))}else toast('Season passes are in a private pilot. We will reach out to you soon.');return}S.plans.push({id:'pl'+Date.now(),planId:a.p,created:Date.now()});save();render();toast('Plan added. It shows in Admin as recurring revenue.')},
  accept:a=>{const j=S.jobs.find(x=>x.id===a.j);setStatus(j,'enroute');render()},
  decline:a=>{const j=S.jobs.find(x=>x.id===a.j);(j.declined=j.declined||[]).push(j.provider);j.provider=null;dispatch(j);save();render()},
@@ -1641,7 +1669,13 @@ setInterval(()=>{
  if((ch||watching)&&!typing())render();
 },1000);
 
-if(LIVE){A.signedIn=!!SES;saveA();if(SES)bootLive();else bootGuest();
+if(LIVE){A.signedIn=!!SES;saveA();
+ const pend=readPending();
+ if(FROM_LINK==='ok'){if(pend&&pend.draft)ui.draft=Object.assign(newDraft(),pend.draft);afterSignIn(pend&&pend.email,pend&&pend.next,false)}
+ else if(SES)bootLive();
+ else{bootGuest();
+  if(FROM_LINK==='error'){if(pend&&pend.draft)ui.draft=Object.assign(newDraft(),pend.draft);ui.loginNext=pend?pend.next:null;ui.loginFrom=pend&&pend.next==='book'?'quote':'home';
+   ui.screen='login';ui.au.email=(pend&&pend.email)||'';ui.au.err='That sign-in link expired or was already used. Ask for a new one.'}}
  setInterval(()=>{if(!document.hidden)refreshJobs(false)},12000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshJobs(false)})}
 render();
