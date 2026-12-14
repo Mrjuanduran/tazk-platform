@@ -268,7 +268,7 @@ function applyDash(d){
  S.cfg.payOnSite=c.payOnSite;S.cfg.snowWindowHours=c.snowWindowHours;S.cfg.rush={asap:c.rush.asap,today:c.rush.today};
  S.cfg.snow={on:c.snow.on,tiers:c.snow.tiers.map(t=>({n:t.label,max:t.max,m:t.mult})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{n:l.label,m:l.mult}])),afterHours:c.snow.afterHours,cap:c.snow.cap,alertIn:c.snow.alertIn};
  S.cfg.pass={season:{price:c.pass.season.price,storms:c.pass.season.storms,visits:1},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms,visits:3},pilotSlots:c.pass.pilotSlots,costPerVisit:c.pass.costPerVisit};
- S.cfg.pass.soldOut=!!c.pass.soldOut;S.cfg.capacity=Object.assign({enabled:false,snow:25,other:8},c.capacity||{});S.capState=d.capacity||null;S.waitlist=d.waitlist||[];
+ S.cfg.pass.soldOut=!!c.pass.soldOut;S.cfg.autopilot=Object.assign({},AP_DEF,c.autopilot||{});S.apLog=d.autopilot_log||[];S.cfg.capacity=Object.assign({enabled:false,snow:25,other:8},c.capacity||{});S.capState=d.capacity||null;S.waitlist=d.waitlist||[];
  S.serverCfg=c;
  const cn={};(d.crew||[]).forEach(x=>{cn[x.id]=x.name});
  S.jobs=(d.jobs||[]).filter(j=>j.status!=='cancelled'&&j.svc).map(j=>({id:j.id,customer:j.customer,svc:j.svc,
@@ -290,13 +290,15 @@ function forceOut(msg){SES=null;saveSes();auth=false;LOADED=false;ui.au={ph:'',e
 const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='range'&&a.id!=='aupw'&&a.id!=='auem')};
 // run a server change, then reload so the screen always shows what is really saved
 async function act(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await loadDash(true);render()}catch(e){if(e.code===401||e.code===403)return forceOut(e.message);toast(e.message);await loadDash(true)}}
+function apSet(k,t,min,max){S.cfg.autopilot=Object.assign({},AP_DEF,S.cfg.autopilot||{});S.cfg.autopilot[k]=Math.min(max,Math.max(min,Math.round(num(t.value,min))));render();pushCfg()}
 async function loadCustomers(){try{S.customers=await api('/admin/customers');S.custAt=Date.now();render()}catch(e){toast(e.message)}}
 async function loadCash(id){ui.cashFor=id;ui.cashRows=null;render();try{ui.cashRows=await api('/admin/crew/'+id+'/cash')}catch(e){ui.cashRows=[];toast(e.message)}render()}
 function pushCfg(){clearTimeout(CFGT);CFGT=setTimeout(()=>{if(!LIVE)return;const sc=S.serverCfg||{snow:{tiers:[]}},c=S.cfg;
  const body={payOnSite:c.payOnSite,snowWindowHours:c.snowWindowHours,rush:{asap:c.rush.asap,today:c.rush.today},
   snow:{cap:c.snow.cap,tiers:c.snow.tiers.map((t,i)=>Object.assign({},(sc.snow.tiers||[])[i]||{},{label:t.n,max:t.max,mult:t.m})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{mult:l.m}]))},
   pass:{season:{price:c.pass.season.price,storms:c.pass.season.storms},vip:{price:c.pass.vip.price,storms:c.pass.vip.storms},costPerVisit:c.pass.costPerVisit,soldOut:!!c.pass.soldOut},
-  capacity:{enabled:!!c.capacity.enabled,snow:Math.max(1,Math.round(c.capacity.snow)),other:Math.max(1,Math.round(c.capacity.other))}};
+  capacity:{enabled:!!c.capacity.enabled,snow:Math.max(1,Math.round(c.capacity.snow)),other:Math.max(1,Math.round(c.capacity.other))},
+  autopilot:Object.assign({},AP_DEF,c.autopilot||{})};
  act(()=>api('/admin/config',{method:'PUT',body:{config:body}}),'Saved. Every app uses it now.')},700)}
 const ui={tab:'home',filter:'open',au:{ph:'',email:'',pw:'',err:'',busy:false},toast:'',showCfg:false,loadErr:'',np:{cid:'',type:'season'},pv:{scope:80,inches:3.2,lvl:'standard'}};
 const log=m=>{S.log.unshift({t:Date.now(),m});S.log=S.log.slice(0,30);save()};
@@ -338,6 +340,7 @@ function viewHome(){
    <button class="btn ghost" data-a="tab" data-t="storm">Open storm control</button></section>
   <section class="card line"><h3>Revenue, last 7 days</h3><div class="bars">${S.rev.map((v,i)=>`<div class="${i===6?'today':''}"><span class="num">${v}</span><i style="height:${Math.max(3,v/mx*78)}px"></i><span>${['M','T','W','T','F','S','S'][i]}</span></div>`).join('')}</div></section>
  </div>
+ ${apCard()}
  <section class="card line"><h3>Recent activity</h3>${(LIVE?S.jobs.slice().sort((a,b)=>b.at-a.at).slice(0,6).map(j=>({m:j.title+' for '+j.customer+': '+STATUS[j.status][0],t:j.at})):S.log.slice(0,6)).map(l=>`<div class="li"><span>${esc(l.m)}</span><span class="muted sm">${ago(l.t)}</span></div>`).join('')||'<div class="muted">No jobs yet.</div>'}</section>`;
 }
 function jobRow(j){
@@ -418,6 +421,18 @@ function viewPass(){
  <section class="card line"><h3>Pass holders</h3>${B.map(b=>{const cap=P[b.type].storms;return `<div class="li"><div><b>${esc(b.n)}</b><div class="sm muted">${b.zone?esc(b.zone)+' · ':''}${b.type==='vip'?'VIP All-Access':'Season Pass'} · paid ${money(b.paid)}</div></div><div style="text-align:right"><b class="num">${b.used} of ${cap}</b><div class="sm muted">storms used</div></div></div>`}).join('')}
   ${LIVE?`<div class="row wrap"><div class="field" style="flex:1;min-width:160px"><label class="sr lab" for="npc">Customer</label><select id="npc" data-c="npc"><option value="">Choose a customer</option>${S.customers.map(c=>`<option value="${c.id}" ${ui.np.cid===c.id?'selected':''}>${esc(c.name)}${c.phone?' · '+esc(c.phone):''}</option>`).join('')}</select></div><select data-c="npt" aria-label="Pass type"><option value="season" ${ui.np.type==='season'?'selected':''}>Season Pass</option><option value="vip" ${ui.np.type==='vip'?'selected':''}>VIP All-Access</option></select><button class="btn sm" data-a="addpass" ${B.length>=P.pilotSlots||!ui.np.cid?'disabled':''}>Sell pass</button></div><div class="sm muted">Manual sale for the pilot. Online checkout comes with card payments.</div>`:`<div class="row"><button class="btn sm" data-a="addbuyer" ${B.length>=P.pilotSlots?'disabled':''}>Add demo buyer</button></div>`}</section>`;
 }
+const AP_DEF={enabled:false,assignAfterMin:10,reassignAfterMin:20,escalateAfterMin:30,maxPerCrew:4};
+const AP_TEXT=l=>(l.payload&&l.payload.text)||({escalate_job:'Alerted you: a job had no operator',escalate_stuck:'Alerted you: an assigned job did not start and nobody else was free',no_crew:'Alerted you: snow and nobody on shift'}[l.kind]||l.kind);
+function apCard(){
+ if(!LIVE)return '';
+ const a=Object.assign({},AP_DEF,S.cfg.autopilot||{}),inp=(k,min,max,lab)=>`<input type="number" min="${min}" max="${max}" step="1" value="${a[k]}" data-c="ap_${k}" aria-label="${lab}">`;
+ return `<section class="card ${a.enabled?'ring':'line'}"><div class="row between"><div><h3>Autopilot <span class="pill ${a.enabled?'g':'n'}">${a.enabled?'On':'Off'}</span></h3>
+  <div class="sm muted">Dispatches by itself while you are busy. It gives unclaimed jobs to the least busy verified operator on shift (same city first), moves jobs that do not start, and alerts you only when something needs you.</div></div>
+  <button class="sw" data-a="apon" aria-pressed="${a.enabled}" aria-label="Autopilot on or off"></button></div>
+  <div class="grid g2">${fld('Assign an unclaimed job after (min)',inp('assignAfterMin',1,240,'Minutes before assigning'))}${fld('Move a job that did not start after (min)',inp('reassignAfterMin',5,240,'Minutes before reassigning'))}
+   ${fld('Alert me if still no operator after (min)',inp('escalateAfterMin',5,720,'Minutes before alerting you'))}${fld('Most open jobs per operator',inp('maxPerCrew',1,20,'Open jobs per operator'))}</div>
+  <div class="sm muted">Snow jobs wait for their level: Standard after the snow stops, Active once it snows, VIP from 6 h before. Other jobs: 3 h before their time.</div>
+  ${(S.apLog||[]).length?`<div class="lab">Latest</div>${S.apLog.slice(0,6).map(l=>`<div class="li"><span>${esc(AP_TEXT(l))}</span><span class="muted sm">${ago(Date.parse(l.created_at)||Date.now())}</span></div>`).join('')}`:`<div class="sm muted">${a.enabled?'Nothing to do yet.':'Turn it on before you head out.'}</div>`}</section>`}
 function capCard(){
  const c=S.cfg.capacity,st=S.capState||{snow:{open:0},other:{open:0}};
  const pill=k=>{const o=st[k]?st[k].open:0,lim=c[k];return `<span class="pill ${c.enabled&&o>=lim?'bad':''}">${o} open of ${lim}${c.enabled&&o>=lim?' · FULL':''}</span>`};
@@ -484,6 +499,7 @@ const A={
  cashclose:()=>{ui.cashFor=null;ui.cashRows=null;render()},
  cxlno:()=>{ui.cancelAsk=null;render()},
  cxlyes:a=>{ui.cancelAsk=null;act(()=>api('/requests/'+a.i+'/status',{method:'PATCH',body:{status:'cancelled'}}),'Job cancelled. The customer and the operator were told.')},
+ apon:()=>{S.cfg.autopilot=Object.assign({},AP_DEF,S.cfg.autopilot||{});S.cfg.autopilot.enabled=!S.cfg.autopilot.enabled;render();pushCfg()},
  capon:()=>{S.cfg.capacity.enabled=!S.cfg.capacity.enabled;render();pushCfg()},
  passout:()=>{S.cfg.pass.soldOut=!S.cfg.pass.soldOut;render();pushCfg()},
  wlopen:a=>{act(()=>api('/admin/waitlist/'+a.i,{method:'PATCH',body:{status:'notified'}}),'Customer notified')},
@@ -523,6 +539,7 @@ const C={
  cap:t=>{S.cfg.snow.cap=num(t.value,1);save();render();pushCfg()},win:t=>{S.cfg.snowWindowHours=num(t.value,1);save();render();pushCfg()},
  pvscope:t=>{ui.pv.scope=+t.value;render()},pvin:t=>{ui.pv.inches=num(t.value,.1);render()},pvlvl:t=>{ui.pv.lvl=t.value;render()},
  pp:t=>{S.cfg.pass[t.dataset.k].price=num(t.value,0);save();render();pushCfg()},ps:t=>{S.cfg.pass[t.dataset.k].storms=num(t.value,1);save();render();pushCfg()},cpv:t=>{S.cfg.pass.costPerVisit=num(t.value,0);save();render();pushCfg()},
+ ap_assignAfterMin:t=>apSet('assignAfterMin',t,1,240),ap_reassignAfterMin:t=>apSet('reassignAfterMin',t,5,240),ap_escalateAfterMin:t=>apSet('escalateAfterMin',t,5,720),ap_maxPerCrew:t=>apSet('maxPerCrew',t,1,20),
  capsnow:t=>{S.cfg.capacity.snow=Math.max(1,Math.round(num(t.value,1)));render();pushCfg()},capother:t=>{S.cfg.capacity.other=Math.max(1,Math.round(num(t.value,1)));render();pushCfg()},
  npc:t=>{ui.np.cid=t.value;render()},npt:t=>{ui.np.type=t.value;render()},
  base:t=>{const v=num(t.value,0);S.cfg.services[t.dataset.k].base=v;save();if(LIVE){const id=S.svcIds[t.dataset.k];if(id)act(()=>api('/admin/services/'+id,{method:'PATCH',body:{base_price:v}}),'Base price saved');return}render()},
