@@ -196,6 +196,13 @@ def get_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(beare
     return dict(profile.data[0])
 
 
+def get_user_optional(credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)):
+    """For public pages (services, prices, forecast): a visitor without an account gets None instead of a 401."""
+    if not credentials or not credentials.credentials.strip():
+        return None
+    return get_user(credentials)
+
+
 VAPID_PUBLIC = os.getenv("VAPID_PUBLIC_KEY", "").strip()
 VAPID_PRIVATE = os.getenv("VAPID_PRIVATE_KEY", "").strip()
 VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "https://tazk-api.onrender.com").strip()
@@ -425,16 +432,16 @@ def push_test(user=Depends(get_user)):
 
 
 @app.get("/config")
-def read_config(user=Depends(get_user)):
+def read_config(user=Depends(get_user_optional)):
     c = get_config()
-    # customers do not need the cost side of the pass table
-    if user["role"] != "admin":
+    # customers and visitors do not need the cost side of the pass table
+    if not user or user["role"] != "admin":
         c = {k: v for k, v in c.items() if k != "pass"} | {"pass": {k: v for k, v in c["pass"].items() if k in ("season", "vip")}}
     return c
 
 
 @app.get("/storm")
-def storm(user=Depends(get_user)):
+def storm(user=Depends(get_user_optional)):
     return safe_storm(get_config())
 
 
@@ -444,7 +451,7 @@ def storm(user=Depends(get_user)):
 
 
 @app.get("/services")
-def list_services(user=Depends(get_user)):
+def list_services(user=Depends(get_user_optional)):
     result = db.table("services").select("*").eq("active", True).order("sort_order").order("name").execute()
     return result.data
 
@@ -665,6 +672,12 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
                 db.table("pass_storm_uses").insert({"pass_id": pass_row["id"], "storm_key": ctx["key"], "request_id": req["id"]}).execute()
                 db.table("season_passes").update({"storms_used": pass_row["storms_used"] + 1}).eq("id", pass_row["id"]).execute()
         push_crew_new_job(svc.get("name") or slug, body.zone or body.city, q["total"])
+        if slug == "snow":
+            confirm = "We will clear it after the next snowfall and alert you when snow is on the way."
+        else:
+            confirm = "We are finding your operator. We will alert you when they accept."
+        push("Booking confirmed", f"{svc.get('name') or slug}: {confirm}", user_ids=[user["id"]],
+             tag="booked-" + str((body.options or {}).get("batch") or req["id"]))
         return req
     except HTTPException:
         raise
