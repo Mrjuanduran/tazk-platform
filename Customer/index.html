@@ -464,13 +464,16 @@ const saveSes=()=>{try{if(SES)localStorage.setItem(SKEY,JSON.stringify(SES));els
 // LOGIN_CODE=false: the email carries a sign-in link (works with Supabase's built-in email).
 // LOGIN_CODE=true: the email carries a code. Turn it on after custom SMTP is set up and the templates show {{ .Token }}.
 const LOGIN_CODE=false;
-const PKEY='tazk-pending-v1';let FROM_LINK=null;
+const PKEY='tazk-pending-v1';let FROM_LINK=null,HANDOFF=null;
 const readPending=()=>{try{const p=JSON.parse(localStorage.getItem(PKEY)||'null');return p&&Date.now()-p.at<2*3600e3?p:null}catch(e){return null}};
 const savePending=p=>{try{p?localStorage.setItem(PKEY,JSON.stringify(Object.assign({at:Date.now()},p))):localStorage.removeItem(PKEY)}catch(e){}};
 (()=>{try{const h=new URLSearchParams((location.hash||'').slice(1));
- if(h.get('access_token')){SES={access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000};saveSes();FROM_LINK='ok'}
+ const ho=new URLSearchParams(location.search).get('handoff');
+ if(h.get('access_token')){
+  if(ho)HANDOFF={code:ho,access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000},FROM_LINK='handoff';
+  else{SES={access:h.get('access_token'),refresh:h.get('refresh_token'),exp:Date.now()+((+h.get('expires_in'))||3600)*1000-60000};saveSes();FROM_LINK='ok'}}
  else if(h.get('error')||h.get('error_description'))FROM_LINK='error';
- if(FROM_LINK)history.replaceState(null,'',location.pathname+location.search)}catch(e){}})();
+ if(FROM_LINK)history.replaceState(null,'',location.pathname)}catch(e){}})();
 async function sbAuth(path,body){
  const r=await fetch(SB_URL+'/auth/v1/'+path,{method:'POST',headers:{'apikey':SB_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
  const j=await r.json().catch(()=>({}));
@@ -924,7 +927,7 @@ function viewLogin(){
  const err=au.err?`<div class="err" role="alert">${esc(au.err)}</div>`:'';
  const back=`<div class="row" style="padding-top:max(16px,env(safe-area-inset-top,0px))"><button class="x" data-a="${code?'lchange':'lback'}" aria-label="Back">${ic('back',20)}</button></div>`;
  if(code)return `<div class="wel">${back}
-  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">${LOGIN_CODE?`We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.`:`We sent a sign-in link to <b>${esc(au.email)}</b>. Open the email on this phone and tap <b>Sign in</b>.${forBook?' Your quote will be waiting here.':''}`}</div></div>
+  <div class="col" style="gap:6px"><h1>Check your email</h1><div class="muted">${LOGIN_CODE?`We sent a code to <b>${esc(au.email)}</b>. It expires in 1 hour.`:`We sent a sign-in link to <b>${esc(au.email)}</b>. Open the email on this phone and tap <b>Sign in</b>.${au.handoff?' Then come back to this app: it signs you in by itself.':(forBook?' Your quote will be waiting here.':'')}`}</div></div>
   ${LOGIN_CODE?'':`<div class="card line"><div class="sm muted">Do not see it? Check spam or promotions. The link works once and expires in 1 hour.</div></div>${err}`}
   ${!LOGIN_CODE?'':`<form data-form="auth" data-act="lverify" class="col" novalidate>
    <label class="sr" for="lcode">Code</label><input type="text" id="lcode" class="otp" data-i="lCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Code" value="${esc(au.code)}">
@@ -1308,6 +1311,7 @@ function viewPlans(){
 /* ---------- Render ---------- */
 function render(){
  if(!LIVE&&(!A.signedIn||ui.au.step==='name')){$('#app').innerHTML=viewAuth();return}
+ if(LIVE&&ui.screen==='handoff'){$('#app').innerHTML=viewHandoff();return}
  if(LIVE&&!A.signedIn&&ui.screen==='login'){$('#app').innerHTML=viewLogin();return}
  let view='';
  if(ui.screen==='quote'&&ui.draft.items.length)view=viewQuote();
@@ -1427,7 +1431,40 @@ function reqBody(d,l,batch,pay){
  if(svc==='snow')b.level=it.lvl||'standard';
  else{b.when_mode=d.when;if(d.when==='date'&&d.date)b.requested_at=new Date(d.date+'T09:00:00').toISOString()}
  return b}
+const newHandoffCode=()=>{const b=new Uint8Array(24);crypto.getRandomValues(b);return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const linkBack=ho=>location.origin+location.pathname+(ho?'?handoff='+ho:'');
+let HPOLL=null;
+function stopHandoffPoll(){if(HPOLL){clearInterval(HPOLL);HPOLL=null}}
+function startHandoffPoll(code){
+ stopHandoffPoll();const until=Date.now()+15*60e3;let busy=false;
+ const tick=async()=>{
+  if(SES||Date.now()>until){stopHandoffPoll();return}
+  if(busy||document.hidden)return;busy=true;
+  try{const r=await fetch(API_URL+'/auth/handoff/'+encodeURIComponent(code));
+   if(r.ok){const j=await r.json();stopHandoffPoll();
+    setSes(await sbAuth('token?grant_type=refresh_token',{refresh_token:j.refresh_token}));
+    const p=readPending();await afterSignIn(ui.au.email||(p&&p.email),ui.loginNext||(p&&p.next),false);return}
+   if(r.status===410){stopHandoffPoll();ui.au.err='That sign-in expired. Send a new link.';render()}
+  }catch(e){}finally{busy=false}};
+ HPOLL=setInterval(tick,3000);tick();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&HPOLL&&!SES){const c=ui.au.handoff;if(c)startHandoffPoll(c)}});
+async function sendHandoff(){
+ try{const r=await fetch(API_URL+'/auth/handoff/'+encodeURIComponent(HANDOFF.code),{method:'POST',headers:{'Authorization':'Bearer '+HANDOFF.access,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:HANDOFF.refresh})});
+  ui.handoff=r.ok?'done':'error'}catch(e){ui.handoff='error'}
+ render()}
+function viewHandoff(){
+ const s=ui.handoff||'sending';
+ if(s==='sending')return `<div class="wel"><div class="col" style="gap:6px;padding-top:40px"><h1>Signing you in...</h1><div class="muted">One moment.</div></div></div>`;
+ if(s==='done')return `<div class="wel"><div class="col" style="gap:10px;padding-top:40px"><h1>You are signed in</h1>
+  <div class="muted">Go back to the <b>TAZK app on your Home Screen</b>. It opens signed in within a few seconds, with your quote ready.</div>
+  <div class="sm muted">You can close this page.</div></div></div>`;
+ return `<div class="wel"><div class="col" style="gap:10px;padding-top:40px"><h1>Almost there</h1>
+  <div class="muted">We could not pass the sign-in to the TAZK app on your Home Screen. You can continue here in the browser instead.</div></div>
+  <button class="btn" data-a="hohere">Continue in this browser</button></div>`;
+}
 async function afterSignIn(email,next,autoBook){
+ stopHandoffPoll();
  if(email)A.email=email;A.signedIn=true;saveA();ui.loginNext=null;ui.au=newAu();savePending(null);
  if(next==='book')ui.screen='quote';else{ui.screen='home';if(next&&next.tab)ui.tab=next.tab}
  await bootLive();window.scrollTo(0,0);
@@ -1576,15 +1613,18 @@ const H={
   au.err='';au.code='';au.step='code';render();focusSoon('#aucode')},
  auverify:()=>verifyCode(),
  auback:()=>{ui.au.step='welcome';ui.au.err='';render()},
-lback:()=>{ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginFrom||'home';render();window.scrollTo(0,0)},
+hohere:async()=>{if(!HANDOFF)return;SES={access:HANDOFF.access,refresh:HANDOFF.refresh,exp:HANDOFF.exp};saveSes();HANDOFF=null;const p=readPending();
+  if(p&&p.draft)ui.draft=Object.assign(newDraft(),p.draft);await afterSignIn(p&&p.email,p&&p.next,false)},
+lback:()=>{stopHandoffPoll();ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginFrom||'home';render();window.scrollTo(0,0)},
  lchange:()=>{const au=ui.au;au.lstep='email';au.code='';au.err='';render();focusSoon('#lem')},
  lgo:async()=>{const au=ui.au;if(au.busy)return;const em=(au.email||'').trim().toLowerCase();
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){au.err='Enter a valid email.';render();focusSoon('#lem');return}
   au.busy=true;au.err='';render();
-  try{savePending({next:ui.loginNext,email:em,draft:ui.draft});
-   await sbAuth('otp?redirect_to='+encodeURIComponent(location.origin+location.pathname),{email:em,create_user:true});au.email=em;au.lstep='code';au.code='';au.busy=false;render();focusSoon('#lcode')}
+  try{const ho=(!LOGIN_CODE&&isStandalone())?(au.handoff||newHandoffCode()):null;au.handoff=ho;
+   savePending({next:ui.loginNext,email:em,draft:ui.draft,handoff:ho});
+   await sbAuth('otp?redirect_to='+encodeURIComponent(linkBack(ho)),{email:em,create_user:true});au.email=em;if(ho)startHandoffPoll(ho);au.lstep='code';au.code='';au.busy=false;render();focusSoon('#lcode')}
   catch(e){au.busy=false;au.err=/rate|too many|seconds/i.test(e.message)?'Too many codes requested. Wait a minute and try again.':e.message;render()}},
- lresend:async()=>{const au=ui.au;try{await sbAuth('otp?redirect_to='+encodeURIComponent(location.origin+location.pathname),{email:au.email,create_user:true});au.err='';render();toast((LOGIN_CODE?'New code':'New link')+' sent to '+au.email)}catch(e){au.err=/rate|too many|seconds/i.test(e.message)?'Wait a minute before asking for another code.':e.message;render()}},
+ lresend:async()=>{const au=ui.au;try{await sbAuth('otp?redirect_to='+encodeURIComponent(linkBack(au.handoff)),{email:au.email,create_user:true});if(au.handoff)startHandoffPoll(au.handoff);au.err='';render();toast((LOGIN_CODE?'New code':'New link')+' sent to '+au.email)}catch(e){au.err=/rate|too many|seconds/i.test(e.message)?'Wait a minute before asking for another code.':e.message;render()}},
  lverify:async()=>{const au=ui.au;if(au.busy)return;const c=digits(au.code);
   if(c.length<6){au.err='Enter the code from the email.';render();focusSoon('#lcode');return}
   au.busy=true;au.err='';render();
@@ -1683,8 +1723,12 @@ setInterval(()=>{
 
 if(LIVE){A.signedIn=!!SES;saveA();
  const pend=readPending();
- if(FROM_LINK==='ok'){if(pend&&pend.draft)ui.draft=Object.assign(newDraft(),pend.draft);afterSignIn(pend&&pend.email,pend&&pend.next,false)}
+ if(FROM_LINK==='handoff'){ui.screen='handoff';ui.handoff='sending';sendHandoff()}
+ else if(FROM_LINK==='ok'){if(pend&&pend.draft)ui.draft=Object.assign(newDraft(),pend.draft);afterSignIn(pend&&pend.email,pend&&pend.next,false)}
  else if(SES)bootLive();
+ else if(pend&&pend.handoff){bootGuest();   // the Home Screen app was closed while the person was in their email
+  if(pend.draft)ui.draft=Object.assign(newDraft(),pend.draft);ui.loginNext=pend.next||null;ui.loginFrom=pend.next==='book'?'quote':'home';
+  ui.screen='login';ui.au.email=pend.email||'';ui.au.lstep='code';ui.au.handoff=pend.handoff;startHandoffPoll(pend.handoff)}
  else{bootGuest();
   if(FROM_LINK==='error'){if(pend&&pend.draft)ui.draft=Object.assign(newDraft(),pend.draft);ui.loginNext=pend?pend.next:null;ui.loginFrom=pend&&pend.next==='book'?'quote':'home';
    ui.screen='login';ui.au.email=(pend&&pend.email)||'';ui.au.err='That sign-in link expired or was already used. Ask for a new one.'}}
