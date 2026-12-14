@@ -40,6 +40,9 @@ DEFAULT_CONFIG = {
     },
     # While TAZK runs with its own crew: when this many jobs are open, new requests join a waitlist (no guarantee).
     "capacity": {"enabled": False, "snow": 25, "other": 8},
+    # Autopilot: dispatches by itself while the owner is busy. Minutes: assign an unclaimed job, reassign one that
+    # did not start, and alert the owner about a job still without an operator. maxPerCrew caps open jobs per person.
+    "autopilot": {"enabled": False, "assignAfterMin": 10, "reassignAfterMin": 20, "escalateAfterMin": 30, "maxPerCrew": 4},
     "catalog": {  # sizes and add-ons per service. The base price comes from services.base_price.
         "cleaning": {"sizes": {"studio": 1, "1bed": 1.3, "2bed": 1.7, "3bed": 2.2},
                      "addons": {"fridge": 35, "windows": 40, "carpet": 60}},

@@ -413,6 +413,13 @@ def validate_config(c: dict):
     flag(cap.get("enabled", False), "Capacity limit")
     num(cap.get("snow", 25), 1, 10000, "Snow capacity")
     num(cap.get("other", 8), 1, 10000, "Other capacity")
+    ap = c.get("autopilot") or {}
+    flag(ap.get("enabled", False), "Autopilot")
+    a1 = num(ap.get("assignAfterMin", 10), 1, 240, "Autopilot: minutes before assigning")
+    num(ap.get("reassignAfterMin", 20), 5, 240, "Autopilot: minutes before reassigning")
+    if num(ap.get("escalateAfterMin", 30), 5, 720, "Autopilot: minutes before alerting you") < a1:
+        bad("the alert to you must come after the automatic assignment")
+    num(ap.get("maxPerCrew", 4), 1, 20, "Autopilot: open jobs per operator")
     for slug, cat in (c.get("catalog") or {}).items():
         for k, v in (cat.get("sizes") or {}).items():
             num(v, 0.1, 20, f"{slug} size {k}")
@@ -1247,6 +1254,7 @@ def release_request(request_id: str, user=Depends(get_user)):
                "not_releasable": "This job can no longer be handed back"}.get(reason, "Could not hand the job back")
         raise HTTPException(status_code=404 if reason in ("not_found", "not_yours") else 409, detail=msg)
     if user["role"] == "crew":
+        note_declined(request_id, user["id"])
         who = short_name(name_for(user["id"], user.get("full_name")))
         push("Job handed back", f"{who} can't make it. The job needs a new operator.", role="admin", tag="release-" + request_id)
     elif res.get("crew_user_id"):
@@ -1743,7 +1751,11 @@ def admin_dashboard(user=Depends(get_user)):
                        "zone": w.get("zone") or "", "status": w["status"], "created_at": w["created_at"]})
     except Exception as e:   # before sql/008 the table does not exist
         print(f"TAZK_WAITLIST_ADMIN_ERROR: {type(e).__name__}: {e}", flush=True)
-    return {"config": cfg, "storm": safe_storm(cfg), "services": services, "jobs": jobs, "crew": crew,
+    try:
+        ap_log = db.table("notifications_log").select("kind,payload,created_at").in_("kind", ["autopilot_assign", "autopilot_reassign", "autopilot_waitlist", "escalate_job", "escalate_stuck", "no_crew"]).order("created_at", desc=True).limit(15).execute().data or []
+    except Exception:
+        ap_log = []
+    return {"config": cfg, "storm": safe_storm(cfg), "services": services, "jobs": jobs, "crew": crew, "autopilot_log": ap_log,
             "waitlist": wl, "capacity": capacity_state(cfg),
             "applications": apps, "passes": passes_out, "revenue_7d": [round(v, 2) for v in rev.values()]}
 
@@ -1753,10 +1765,18 @@ def admin_dashboard(user=Depends(get_user)):
 # --------------------------------------------------
 
 
+def check_cron(secret):
+    if not CRON_SECRET or not hmac.compare_digest((secret or "").encode(), CRON_SECRET.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+
 @app.post("/internal/storm/refresh")
 def storm_refresh(x_cron_secret: str = Header(default="")):
-    if not CRON_SECRET or not hmac.compare_digest(x_cron_secret, CRON_SECRET):
-        raise HTTPException(status_code=401, detail="Unauthorized")
+    check_cron(x_cron_secret)
+    return do_storm_refresh()
+
+
+def do_storm_refresh():
     cfg = get_config(force=True)
     hours = hours_now(force=True)
     _ANCHOR.clear()
@@ -1787,3 +1807,209 @@ def storm_refresh(x_cron_secret: str = Header(default="")):
             push("Snow delay risk", f"About {round(hrs, 1)} h of work after the snow. Over the promise window.", role="admin", tag="storm-delay-admin")
     # Sending the SMS or push for each log row is the next step (Twilio / web push). The log is the single source of truth.
     return out
+
+
+# --------------------------------------------------
+# AUTOPILOT: dispatches while the owner is busy (cron-job.org calls it every minute)
+# --------------------------------------------------
+
+_AP = {"lock": threading.Lock(), "storm_at": 0.0}
+ACTIVE_JOB = ("assigned", "en_route", "in_progress")
+
+
+def note_declined(request_id, crew_id):
+    """Remember who said no (or did not start) so the autopilot does not hand the same job back to them."""
+    try:
+        db.table("notifications_log").insert({"kind": "declined", "storm_key": str(request_id), "audience": str(crew_id), "payload": {}}).execute()
+    except Exception as e:
+        print(f"TAZK_DECLINED_LOG_ERROR: {type(e).__name__}: {e}", flush=True)
+
+
+def _ts(v):
+    try:
+        d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+        return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+    except Exception:
+        return None
+
+
+def due_from(r, slug, ctx, now):
+    """When this job needs an operator, or None if not yet. Snow follows the level's promise:
+    Standard after the snow stops, Active once it snows, VIP from 6 h before. Other services: 3 h before the
+    requested time (ASAP and today: right away)."""
+    if slug == "snow":
+        if not ctx.get("active"):
+            return None
+        phase, level = ctx.get("phase"), r.get("level") or "standard"
+        starts, ends = _ts(ctx.get("starts")) or now, _ts(ctx.get("ends")) or now
+        if level == "vip":
+            return starts - timedelta(hours=6) if phase in ("during", "after") or (ctx.get("hours_to") or 99) <= 6 else None
+        if level == "active":
+            return starts if phase in ("during", "after") else None
+        return ends if phase == "after" else None
+    ra = _ts(r.get("requested_at"))
+    if r.get("when_mode") in ("asap", "today") or not ra:
+        return _ts(r.get("created_at")) or now
+    start = ra - timedelta(hours=3)
+    return start if start <= now else None
+
+
+def _log_once(kind, ref, payload=None):
+    """True the first time (kind, ref) is seen. Used so an alert to the owner goes out only once."""
+    seen = db.table("notifications_log").select("id").eq("kind", kind).eq("storm_key", str(ref)).limit(1).execute().data
+    if seen:
+        return False
+    db.table("notifications_log").insert({"kind": kind, "storm_key": str(ref), "audience": "admin", "payload": payload or {}}).execute()
+    return True
+
+
+def _log_action(kind, ref, text):
+    try:
+        db.table("notifications_log").insert({"kind": kind, "storm_key": str(ref), "audience": "autopilot", "payload": {"text": text}}).execute()
+    except Exception:
+        pass
+
+
+def run_autopilot(now=None):
+    cfg = get_config(force=True)
+    ap = cfg.get("autopilot") or {}
+    now = now or datetime.now(timezone.utc)
+    out = {"enabled": bool(ap.get("enabled")), "assigned": [], "reassigned": [], "alerts": [], "waitlist": []}
+    if not ap.get("enabled"):
+        return out
+    m_assign, m_reassign, m_escalate = (timedelta(minutes=float(ap.get(k, d))) for k, d in
+                                        (("assignAfterMin", 10), ("reassignAfterMin", 20), ("escalateAfterMin", 30)))
+    max_per = int(ap.get("maxPerCrew", 4))
+    ctx = safe_storm(cfg)
+    slug_of = {s["id"]: s.get("slug") for s in (db.table("services").select("id,slug").execute().data or [])}
+
+    # who can work: verified crew on shift, with their open jobs counted
+    ok = verified_crew_ids()
+    online = {s["user_id"]: s for s in (db.table("crew_status").select("user_id,zone,online").eq("online", True).execute().data or [])
+              if ok is None or s["user_id"] in ok}
+    active = db.table("service_requests").select("id").in_("status", list(ACTIVE_JOB)).execute().data or []
+    load = {}
+    for part in chunks([r["id"] for r in active]):
+        for a in (db.table("job_assignments").select("crew_user_id").in_("request_id", part).execute().data or []):
+            load[a["crew_user_id"]] = load.get(a["crew_user_id"], 0) + 1
+
+    def declined(rid):
+        rows = db.table("notifications_log").select("audience").eq("kind", "declined").eq("storm_key", str(rid)).execute().data or []
+        return {r["audience"] for r in rows}
+
+    def pick(r, exclude):
+        free = [u for u in online if u not in exclude and load.get(u, 0) < max_per]
+        if not free:
+            return None
+        zone = r.get("zone") or r.get("city")
+        free.sort(key=lambda u: (online[u].get("zone") != zone, load.get(u, 0)))   # same city first, then the least busy
+        return free[0]
+
+    def assign(r, crew_id):
+        res = db.rpc("assign_service_request", {"p_request_id": r["id"], "p_crew_user_id": crew_id}).execute().data
+        if isinstance(res, dict) and res.get("assigned"):
+            load[crew_id] = load.get(crew_id, 0) + 1
+            push("New job assigned to you", "Autopilot gave you a job. Open TAZK Crew to start your route.", user_ids=[crew_id], tag="assigned-" + r["id"])
+            push_customer(r["id"], "Your operator is assigned", "An operator will take care of your service.")
+            return True
+        return False
+
+    # 1. open jobs: assign when due and unclaimed for a while; alert the owner if still nobody
+    open_jobs = db.table("service_requests").select("id,status,service_id,level,zone,city,when_mode,requested_at,created_at,updated_at").in_("status", ["pending", "confirmed"]).order("created_at").limit(200).execute().data or []
+    for r in open_jobs:
+        slug = slug_of.get(r["service_id"])
+        due = due_from(r, slug, ctx, now)
+        if not due:
+            continue
+        since = max(due, _ts(r.get("updated_at")) or due, _ts(r.get("created_at")) or due)
+        waited = now - since
+        if waited >= m_assign:
+            crew_id = pick(r, declined(r["id"]))
+            if crew_id and assign(r, crew_id):
+                out["assigned"].append(r["id"])
+                _log_action("autopilot_assign", r["id"], f"Assigned {slug or 'a job'} in {r.get('zone') or r.get('city') or 'the area'}")
+                continue
+        if waited >= m_escalate and _log_once("escalate_job", r["id"]):
+            push("Job still without an operator", f"A {slug or 'job'} in {r.get('zone') or r.get('city') or 'your area'} has waited over {int(m_escalate.total_seconds() // 60)} min. Open Dispatch.", role="admin", tag="esc-" + r["id"])
+            out["alerts"].append(r["id"])
+
+    # 2. assigned jobs that did not start: give them to someone else
+    stuck = db.table("service_requests").select("id,status,service_id,level,zone,city,when_mode,requested_at,created_at").eq("status", "assigned").limit(200).execute().data or []
+    amap = {}
+    for part in chunks([r["id"] for r in stuck]):
+        for a in (db.table("job_assignments").select("request_id,crew_user_id,assigned_at").in_("request_id", part).execute().data or []):
+            amap[a["request_id"]] = a
+    for r in stuck:
+        a = amap.get(r["id"])
+        due = due_from(r, slug_of.get(r["service_id"]), ctx, now)
+        if not a or not due:
+            continue
+        since = max(due, _ts(a.get("assigned_at")) or due)
+        if now - since < m_reassign:
+            continue
+        old = a["crew_user_id"]
+        new = pick(r, declined(r["id"]) | {old})
+        if not new:
+            if _log_once("escalate_stuck", r["id"]):
+                push("Job not started", f"An assigned job has not started after {int(m_reassign.total_seconds() // 60)} min and nobody else is free. Open Dispatch.", role="admin", tag="stuck-" + r["id"])
+                out["alerts"].append(r["id"])
+            continue
+        rel = db.rpc("release_service_request", {"p_request_id": r["id"], "p_crew_user_id": None}).execute().data
+        if not (isinstance(rel, dict) and rel.get("released")):
+            continue
+        note_declined(r["id"], old)
+        load[old] = max(0, load.get(old, 1) - 1)
+        push("Job moved", "You did not start this job in time, so it went to another operator. Do not go to that address.", user_ids=[old], tag="moved-" + r["id"])
+        if assign(r, new):
+            out["reassigned"].append(r["id"])
+            _log_action("autopilot_reassign", r["id"], "Moved a job that did not start to another operator")
+
+    # 3. a storm with nobody on shift: tell the owner once per storm
+    if ctx.get("active") and ctx.get("key") and not online and (ctx.get("phase") != "before" or (ctx.get("hours_to") or 99) <= 6):
+        if _log_once("no_crew", ctx["key"]):
+            push("Snow and nobody on shift", f"About {ctx.get('inches')} in. No verified operator is on shift.", role="admin", tag="nocrew-" + ctx["key"])
+            out["alerts"].append("no_crew")
+
+    # 4. capacity freed: tell the next person on the service waitlist
+    cs = capacity_state(cfg)
+    if cs["enabled"]:
+        for kind in ("snow", "other"):
+            if cs[kind]["full"]:
+                continue
+            try:
+                q = db.table("waitlist").select("id,user_id,service_slug").eq("kind", "service").eq("status", "waiting").order("created_at").limit(20).execute().data or []
+            except Exception:
+                q = []
+            nxt = next((w for w in q if (w.get("service_slug") == "snow") == (kind == "snow")), None)
+            if nxt:
+                db.table("waitlist").update({"status": "notified"}).eq("id", nxt["id"]).execute()
+                push("A spot opened", "A spot is open now. Open TAZK to book. It is first come, first served.", user_ids=[nxt["user_id"]], tag="waitlist-open")
+                out["waitlist"].append(nxt["id"])
+                _log_action("autopilot_waitlist", nxt["id"], "Told the next customer on the waitlist that a spot opened")
+    return out
+
+
+@app.post("/internal/autopilot")
+def autopilot(x_cron_secret: str = Header(default="")):
+    """Called every minute by cron-job.org (it also keeps Render awake). Every 15 minutes it also refreshes the storm."""
+    check_cron(x_cron_secret)
+    if not _AP["lock"].acquire(blocking=False):
+        return {"status": "busy"}
+    try:
+        out = {}
+        if time.time() - _AP["storm_at"] > 15 * 60:
+            _AP["storm_at"] = time.time()
+            try:
+                out["storm"] = do_storm_refresh().get("sent")
+            except Exception as e:
+                print(f"TAZK_AUTOPILOT_STORM_ERROR: {type(e).__name__}: {e}", flush=True)
+        out.update(run_autopilot())
+        return out
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"TAZK_AUTOPILOT_ERROR: {type(e).__name__}: {e}", flush=True)
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail="Autopilot error")
+    finally:
+        _AP["lock"].release()
