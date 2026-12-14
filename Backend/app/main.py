@@ -132,6 +132,7 @@ class ApplicationBody(BaseModel):
     email: Optional[str] = Field(default=None, max_length=200)
     zone: Optional[str] = Field(default=None, max_length=60)
     skills: Optional[str] = Field(default=None, max_length=200)
+    website: Optional[str] = Field(default=None, max_length=200)   # hidden field: people leave it empty, bots fill it in
 
 
 class ConfigBody(BaseModel):
@@ -257,19 +258,54 @@ def push_customer(request_id, title, body):
         print(f"TAZK_PUSH_CUSTOMER_ERROR: {type(e).__name__}: {e}", flush=True)
 
 
+def verified_crew_ids():
+    """Ids of verified crew, or None if the profiles table has no verified column (then everyone counts)."""
+    try:
+        return {p["id"] for p in (db.table("profiles").select("id,verified").eq("role", "crew").execute().data or []) if p.get("verified")}
+    except Exception:
+        return None
+
+
 def push_crew_new_job(label, zone, price):
     """New job: alert the Crew on shift. If nobody is on shift, alert every Crew member and the admins so it is not missed."""
     try:
-        on = [x["user_id"] for x in (db.table("crew_status").select("user_id").eq("online", True).execute().data or [])]
+        ok = verified_crew_ids()
+        on = [x["user_id"] for x in (db.table("crew_status").select("user_id").eq("online", True).execute().data or []) if ok is None or x["user_id"] in ok]
         text = f"{label}" + (f" in {zone}" if zone else "") + f" · ${price:g}"
         if on:
             push("New job", text, user_ids=on, tag="newjob")
         else:
-            push("New job, nobody is on shift", text, role="crew", tag="newjob")
+            if ok is None:
+                push("New job, nobody is on shift", text, role="crew", tag="newjob")
+            else:
+                push("New job, nobody is on shift", text, user_ids=list(ok), tag="newjob")
             push("New job, nobody is on shift", text, role="admin", tag="newjob-admin")
         push("New job", text, role="admin", tag="newjob-admin") if on else None
     except Exception as e:
         print(f"TAZK_PUSH_NEWJOB_ERROR: {type(e).__name__}: {e}", flush=True)
+
+
+def is_verified(user):
+    """Crew members take jobs and see exact addresses only after TAZK checks their identity and background.
+    If the profiles table has no verified column yet, nobody is blocked."""
+    return user.get("verified", True) is not False and user.get("verified", True) is not None
+
+
+_HOUSE_NO = __import__("re").compile(r"^\s*\d+[\w-]*\s+")
+
+
+def mask_open_job(r):
+    """An open job as a crew member sees it before taking it: street and city, no house number, no notes or photos,
+    and the map point rounded to about 1 km. The full address arrives once the job is theirs."""
+    r = dict(r)
+    r["address"] = _HOUSE_NO.sub("", r.get("address") or "")
+    for k in ("notes", "photos", "postal_code"):
+        r.pop(k, None)
+    for k in ("latitude", "longitude"):
+        if r.get(k) is not None:
+            r[k] = round(float(r[k]), 2)
+    r["masked"] = True
+    return r
 
 
 def require_role(user, roles):
@@ -612,9 +648,42 @@ def _hours_now(force=False):
     return [(t, s if s > 0 else extra.get(t, 0.0)) for t, s in hours]
 
 
+_ANCHOR = {}   # forecast key -> stable key, for a minute
+
+
+def anchor_storm(ctx):
+    """Give a storm one id for its whole life. The forecast moves the start hour as it updates, which used to make a
+    new key each time (repeat alerts, a pass used twice). If a saved storm overlaps this one, reuse its key;
+    otherwise save this one now, so later forecasts find it."""
+    if not ctx.get("active") or not ctx.get("key") or not ctx.get("starts"):
+        return ctx
+    hit = _ANCHOR.get(ctx["key"])
+    if hit and time.time() - hit[1] < 60:
+        return {**ctx, "key": hit[0]}
+    try:
+        s = datetime.fromisoformat(ctx["starts"])
+        e = datetime.fromisoformat(ctx["ends"])
+        pad = timedelta(hours=6)
+        rows = db.table("storm_events").select("storm_key,starts_at,ends_at").gte("ends_at", (s - pad).isoformat()).execute().data or []
+        match = None
+        for r in sorted(rows, key=lambda r: r.get("starts_at") or ""):
+            rs, re_ = datetime.fromisoformat(r["starts_at"]), datetime.fromisoformat(r["ends_at"])
+            if rs - pad <= e and s <= re_ + pad:
+                match = r["storm_key"]
+                break
+        key = match or ctx["key"]
+        db.table("storm_events").upsert({"storm_key": key, "starts_at": ctx["starts"], "ends_at": ctx["ends"],
+                                         "inches": ctx["inches"], "tier": ctx["tier"]}, on_conflict="storm_key").execute()
+    except Exception as ex:
+        print(f"TAZK_STORM_ANCHOR_ERROR: {type(ex).__name__}: {ex}", flush=True)
+        return ctx
+    _ANCHOR[ctx["key"]] = (key, time.time())
+    return {**ctx, "key": key}
+
+
 def safe_storm(cfg, hours=None):
     try:
-        return pr.storm_ctx(cfg, hours=hours if hours is not None else hours_now())
+        return anchor_storm(pr.storm_ctx(cfg, hours=hours if hours is not None else hours_now()))
     except Exception as e:   # if the forecast breaks we price at the base rate, like when there is no snow
         print(f"TAZK_STORM_ERROR: {type(e).__name__}: {e}", flush=True)
         return dict(NO_STORM)
@@ -712,6 +781,22 @@ def join_waitlist(body: WaitlistBody, user=Depends(get_user)):
 # --------------------------------------------------
 
 
+MAX_OPEN_BOOKINGS = int(os.getenv("TAZK_MAX_OPEN_BOOKINGS", "6"))
+MAX_BOOKINGS_10MIN = int(os.getenv("TAZK_MAX_BOOKINGS_10MIN", "6"))
+
+
+def check_booking_limits(customer_id):
+    """A customer can not flood the crew: a cap on open bookings and on bookings in 10 minutes.
+    A normal order (a few services at once) stays well under both."""
+    open_n = db.table("service_requests").select("id", count="exact").eq("customer_id", customer_id).in_("status", OPEN_STATUSES).execute().count or 0
+    if open_n >= MAX_OPEN_BOOKINGS:
+        raise HTTPException(status_code=429, detail=f"You have {open_n} open bookings. Wait until one is done, or cancel one, to book more.")
+    since = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    recent = db.table("service_requests").select("id", count="exact").eq("customer_id", customer_id).gte("created_at", since).execute().count or 0
+    if recent >= MAX_BOOKINGS_10MIN:
+        raise HTTPException(status_code=429, detail="Too many bookings in a few minutes. Wait a little and try again.")
+
+
 WHEN_MODES = ("asap", "today", "tomorrow", "date")
 MAX_DAYS_AHEAD = 90
 
@@ -766,6 +851,7 @@ def create_request(body: RequestCreate, user=Depends(get_user)):
         raise HTTPException(status_code=400, detail="Card payments open soon. Choose pay on site")
     if body.zone and body.zone not in cfg["zones"]:
         raise HTTPException(status_code=400, detail="We are not in that city yet")
+    check_booking_limits(user["id"])
     try:
         svc = load_service(body.service_id, body.service_slug)
         slug = svc.get("slug") or body.service_slug
@@ -916,13 +1002,15 @@ def list_requests(user=Depends(get_user)):
     if role == "customer":
         return attach_last_msg(attach_operator(db.table("service_requests").select("*").eq("customer_id", user["id"]).order("created_at", desc=True).execute().data or []))
     if role == "crew":
-        available = db.table("service_requests").select("*").in_("status", ["pending", "confirmed"]).order("created_at").execute()
+        available = []
+        if is_verified(user):   # not verified yet: only jobs dispatch gave them directly
+            available = [mask_open_job(r) for r in (db.table("service_requests").select("*").in_("status", ["pending", "confirmed"]).order("created_at").execute().data or [])]
         assignments = db.table("job_assignments").select("request_id").eq("crew_user_id", user["id"]).execute()
         ids = [i["request_id"] for i in (assignments.data or [])]
         mine = []
         if ids:
             mine = db.table("service_requests").select("*").in_("id", ids).order("created_at").execute().data or []
-        by_id = {i["id"]: i for i in (available.data or [])}
+        by_id = {i["id"]: i for i in available}
         by_id.update({i["id"]: i for i in mine})
         return attach_last_msg(attach_customer_first(sorted(by_id.values(), key=lambda i: i.get("created_at") or "")))
     raise HTTPException(status_code=403, detail="Role not enabled")
@@ -932,8 +1020,6 @@ def can_see(user, req):
     if user["role"] == "admin" or req["customer_id"] == user["id"]:
         return True
     if user["role"] == "crew":
-        if req["status"] in ("pending", "confirmed"):
-            return True
         a = db.table("job_assignments").select("id").eq("request_id", req["id"]).eq("crew_user_id", user["id"]).limit(1).execute()
         return bool(a.data)
     return False
@@ -942,7 +1028,11 @@ def can_see(user, req):
 @app.get("/requests/{request_id}")
 def get_request(request_id: str, user=Depends(get_user)):
     r = db.table("service_requests").select("*").eq("id", request_id).limit(1).execute()
-    if not r.data or not can_see(user, r.data[0]):
+    if not r.data:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if user["role"] == "crew" and r.data[0]["status"] in ("pending", "confirmed") and is_verified(user) and not can_see(user, r.data[0]):
+        r.data[0] = mask_open_job(r.data[0])   # an open job: they may look, without the exact address
+    elif not can_see(user, r.data[0]):
         raise HTTPException(status_code=404, detail="Request not found")
     visits = db.table("job_visits").select("*").eq("request_id", request_id).order("visit_no").execute().data
     a = db.table("job_assignments").select("crew_user_id,assigned_at").eq("request_id", request_id).limit(1).execute().data
@@ -1018,6 +1108,8 @@ def send_message(request_id: str, body: MessageBody, user=Depends(get_user)):
 @app.post("/requests/{request_id}/claim")
 def claim_request(request_id: str, user=Depends(get_user)):
     require_role(user, ["crew"])
+    if not is_verified(user):
+        raise HTTPException(status_code=403, detail="Your account is not verified yet. TAZK checks your identity and background before you can take jobs.")
     try:
         data = db.rpc("claim_service_request", {"p_request_id": request_id, "p_crew_user_id": user["id"]}).execute().data
         if isinstance(data, dict) and not data.get("claimed"):
@@ -1209,23 +1301,50 @@ def crew_shift(body: ShiftBody, user=Depends(get_user)):
 def crew_me(user=Depends(get_user)):
     require_role(user, ["crew"])
     cs = db.table("crew_status").select("*").eq("user_id", user["id"]).limit(1).execute().data
-    return cs[0] if cs else {"user_id": user["id"], "online": False, "cash_owed": 0}
+    out = cs[0] if cs else {"user_id": user["id"], "online": False, "cash_owed": 0}
+    return {**out, "verified": is_verified(user)}
 
 
 # crew applications: the applicant may not have an account yet, so this is open, with a small per-IP limit
 _hits: dict[str, list[float]] = {}
+_hits_all: list[float] = []
+APPLICATIONS_PER_HOUR = int(os.getenv("TAZK_APPLICATIONS_PER_HOUR", "30"))
+
+
+def client_ip(request: Request):
+    """The visitor's real address. Cloudflare (in front of Render) sets CF-Connecting-IP itself, so a visitor can not fake it.
+    X-Forwarded-For can start with anything the visitor sends; the proxy adds the real address at the end."""
+    cf = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf:
+        return cf
+    xff = [x.strip() for x in (request.headers.get("x-forwarded-for") or "").split(",") if x.strip()]
+    if xff:
+        return xff[-1]
+    return request.client.host if request.client else "unknown"
 
 
 @app.post("/crew/applications", status_code=201)
 def apply_to_crew(body: ApplicationBody, request: Request):
-    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "x")).split(",")[0].strip()
+    if body.website:   # a bot filled in the hidden field: answer as usual, save nothing
+        return {"status": "received"}
+    ip = client_ip(request)
     now = time.time()
+    for k in [k for k, v in _hits.items() if not v or now - v[-1] > 3600]:   # forget old visitors so memory stays small
+        del _hits[k]
     _hits[ip] = [t for t in _hits.get(ip, []) if now - t < 3600]
-    if len(_hits[ip]) >= 5:
+    _hits_all[:] = [t for t in _hits_all if now - t < 3600]
+    if len(_hits[ip]) >= 3:
         raise HTTPException(status_code=429, detail="Too many applications. Try again later")
+    if len(_hits_all) >= APPLICATIONS_PER_HOUR:   # many addresses at once looks like a bot: pause the form for a while
+        raise HTTPException(status_code=429, detail="We are getting a lot of applications. Try again in an hour")
     _hits[ip].append(now)
+    _hits_all.append(now)
+    phone = "".join(c for c in body.phone if c.isdigit())[-10:]
     try:
-        db.table("crew_applications").insert(body.model_dump(exclude_none=True)).execute()
+        dup = db.table("crew_applications").select("id").eq("phone", phone).eq("status", "new").limit(1).execute().data
+        if dup:   # the same person applying again: nothing new to save
+            return {"status": "received"}
+        db.table("crew_applications").insert({**body.model_dump(exclude_none=True, exclude={"website"}), "phone": phone, "status": "new"}).execute()
     except Exception as e:
         fail("APPLICATION_ERROR", e, "Could not save the application")
     return {"status": "received"}
@@ -1462,12 +1581,11 @@ def storm_refresh(x_cron_secret: str = Header(default="")):
         raise HTTPException(status_code=401, detail="Unauthorized")
     cfg = get_config(force=True)
     hours = hours_now(force=True)
-    ctx = pr.storm_ctx(cfg, hours=hours)
+    _ANCHOR.clear()
+    ctx = anchor_storm(pr.storm_ctx(cfg, hours=hours))   # also saves the storm under its stable key
     out = {"storm": ctx, "sent": []}
     if not ctx["active"] or not ctx["key"]:
         return out
-    db.table("storm_events").upsert({"storm_key": ctx["key"], "starts_at": ctx.get("starts"), "ends_at": ctx.get("ends"),
-                                     "inches": ctx["inches"], "tier": ctx["tier"]}, on_conflict="storm_key").execute()
 
     def once(kind, audience, payload):
         seen = db.table("notifications_log").select("id").eq("kind", kind).eq("storm_key", ctx["key"]).limit(1).execute().data
