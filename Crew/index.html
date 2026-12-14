@@ -414,7 +414,7 @@ function viewJobs(){
  if(ui.last){const h=ui.last;return `<div class="card inv"><span class="pill" style="align-self:flex-start">${ic('check',14,3)} Job complete</span>
    <div class="lab">${isCrew()?'Your pay for this job':'You earned'}</div><div class="big num">${money(h.payout)}</div><div class="muted">${esc(h.title)} · ${esc(h.zone)}</div></div>
    ${h.pay==='onsite'?`<div class="card"><div class="row" style="align-items:flex-start">${ic('cash',22)}<div><b>Collected ${money(h.collect||h.price)} on site</b><div class="sm muted">${isCrew()?'Turn this cash in to TAZK. It is tracked in Earnings.':'You owe TAZK its fee of '+money(owed(h.price))+' from this amount. It is tracked in Earnings.'}</div></div></div></div>`:''}
-   <div class="card"><div class="muted sm">Proof photos were sent to the customer.${h.pay==='onsite'||h.pay==='visit'?'':' The customer already paid in the app.'}</div></div>
+   <div class="card"><div class="muted sm">The customer was told the job is done.${h.pay==='onsite'||h.pay==='visit'?'':' The customer already paid in the app.'}</div></div>
    <button class="btn" data-a="next">Back to jobs</button>${stats}`}
  if(ui.active)return viewActive()+stats;
  if(!isCrew()&&ui.offer)return viewOffer()+stats;
@@ -476,7 +476,7 @@ function viewOffer(){
   ${snowTag(o)}
   ${payBan(o)}
   <div class="row between"><span class="muted">You earn</span><span class="big num">${money(payout(jp(o)))}</span></div>
-  <div class="sm muted">Job value ${money(o.price)}. Paid after you finish with photo proof.</div>
+  <div class="sm muted">Job value ${money(o.price)}. Paid after you finish the job.</div>
   <div class="row"><button class="btn ghost" style="width:104px" data-a="skip">Skip</button><button class="btn" data-a="accept">Accept job</button></div></section>`;
 }
 
@@ -487,15 +487,12 @@ function viewActive(){
   const left=Math.max(1,Math.round((a.mins/10)*(1-Math.min(.95,(Date.now()-a.st)/a.etaMs))+1));
   return `<section class="card">${head}<span class="pill" style="align-self:flex-start"><span class="dotlive"></span>On the way · about ${left} min</span>${mapSvg(a)}${payBan(a)}
    <div class="muted sm">The customer sees you coming. Tap below when you are at the door.</div>${LIVE?chatBtn(a):''}<button class="btn" data-a="arrive">I have arrived</button></section>`}
- const all=ch.every((_,i)=>a.checks[i]),ready=all&&a.photos.length>0;
+ const all=ch.every((_,i)=>a.checks[i]),ready=all;
  return `<section class="card">${head}<span class="pill" style="align-self:flex-start">Working</span>${payBan(a)}${LIVE?chatBtn(a):''}
   <div class="lab">Checklist</div>
   ${ch.map((c,i)=>`<button class="check ${a.checks[i]?'on':''}" data-a="chk" data-i="${i}" aria-pressed="${!!a.checks[i]}"><i>${a.checks[i]?ic('check',14,3.4):''}</i>${esc(c)}</button>`).join('')}
-  <div class="lab">Proof photo</div><input id="proof" type="file" accept="image/*" capture="environment" multiple hidden>
-  <label class="drop" for="proof">${ic('camera',22)} ${a.photos.length?'Add another photo':'Take a completion photo'}</label>
-  ${a.photos.length?`<div class="pics">${a.photos.map(u=>`<img src="${u}" alt="Completion photo">`).join('')}</div>`:''}
   <button class="btn lime" data-a="finish" ${ready?'':'disabled'}>Complete job</button>
-  ${ready?'':'<div class="sm muted">Finish the checklist and add a photo to complete the job.</div>'}</section>`;
+  ${ready?'':'<div class="sm muted">Finish the checklist to complete the job.</div>'}</section>`;
 }
 
 function viewEarnings(){
@@ -879,7 +876,7 @@ const H={
  cant:a=>{ui.queue.splice(+a.i,1);ui.nextAssign=Date.now()+8000;render();toast("Sent back to dispatch. They will reassign it.")},
  arrive:()=>{ui.active.stage='working';render()},
  chk:a=>{ui.active.checks[+a.i]=!ui.active.checks[+a.i];render()},
- finish:()=>{const a=ui.active;if(!checksFor(a).every((_,i)=>a.checks[i])||!a.photos.length)return;
+ finish:()=>{const a=ui.active;if(!checksFor(a).every((_,i)=>a.checks[i]))return;
   const vis=a.visits||1,vp=jp(a);
   const h={id:'h'+Date.now(),svc:a.svc,title:a.t+(vis>1?' · visit '+((a.done||0)+1)+' of '+vis:''),price:vp,zone:a.zone,pay:a.pay,at:Date.now(),payout:payout(vp),lvl:a.lvl,pass:a.pass};
   P.history.unshift(h);P.balance=Math.round((P.balance+h.payout)*100)/100;
@@ -935,7 +932,7 @@ if(LIVE)Object.assign(H,{
  arrive:async()=>{const a=ui.active;if(!a)return;
   try{await api('/requests/'+a.id+'/status',{method:'PATCH',body:{status:'in_progress'}})}catch(e){toast(e.message);return}
   a.stage='working';render()},
- finish:async()=>{const a=ui.active;if(!a||!checksFor(a).every((_,i)=>a.checks[i])||!a.photos.length||a.busy)return;
+ finish:async()=>{const a=ui.active;if(!a||!checksFor(a).every((_,i)=>a.checks[i])||a.busy)return;
   a.busy=true;
   try{
    await api('/requests/'+a.id+'/visits/'+((a.done||0)+1)+'/complete',{method:'POST',body:{photos:[]}});
