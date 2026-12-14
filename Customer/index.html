@@ -1192,6 +1192,9 @@ function mapSvg(j){
   <circle cx="${x}" cy="${y}" r="13" fill="var(--lime)" stroke="var(--ink)" stroke-width="3"/></svg>`;
 }
 
+const RATE_EDIT_MS=5*60e3;
+const rateLocked=j=>LIVE&&j.rating>0&&j.ratedAt>0&&Date.now()-j.ratedAt>RATE_EDIT_MS;
+const rateLeft=j=>Math.max(1,Math.ceil((RATE_EDIT_MS-(Date.now()-j.ratedAt))/60e3));
 function stepsFor(j){
  if(j.status==='cancelled')return '<div class="sm muted">This booking was cancelled. Nothing is due.</div>';
  const idx={dispatching:0,nopro:0,offered:0,enroute:2,working:3,done:4}[j.status];
@@ -1221,8 +1224,8 @@ function jobCard(j){
   ${j.pay?`<div class="row sm">${ic(j.pay==='onsite'?'cash':'card',18)}<span class="muted">${j.pay==='onsite'?'Pay on site: you pay your operator '+money(j.price)+' when the job is done.':'Card in the app. Demo: nothing is charged.'}</span></div>`:''}
   ${LIVE&&['pending','confirmed','assigned'].includes(j.srv)?(ui.cancelAsk===j.id?`<div class="row wrap" style="gap:8px"><span class="sm">Cancel this booking?</span><button class="btn sm2" data-a="cxlyes" data-j="${j.id}" ${j.busy?'disabled':''}>Yes, cancel</button><button class="btn sm2 ghost" data-a="cxlno">Keep it</button></div>`:`<button class="linkb" data-a="cxl" data-j="${j.id}">Cancel booking</button>`):''}
   ${j.status==='done'?`<div class="col" style="gap:8px"><div class="lab">${j.rating?'Your rating':'Rate this job'}</div>
-   <div class="stars">${[1,2,3,4,5].map(n=>`<button class="${j.rating>=n?'on':''}" data-a="rate" data-j="${j.id}" data-n="${n}" aria-label="${n} star${n>1?'s':''}">${ic('star',22)}</button>`).join('')}</div>
-   ${j.rating?'<div class="sm muted">Thanks, your review helps us keep quality high.</div>':''}</div>`:''}
+   <div class="stars">${[1,2,3,4,5].map(n=>`<button class="${j.rating>=n?'on':''}" ${rateLocked(j)?'disabled':''} data-a="rate" data-j="${j.id}" data-n="${n}" aria-label="${n} star${n>1?'s':''}">${ic('star',22)}</button>`).join('')}</div>
+   ${j.rating?'<div class="sm muted">Thanks, your review helps us keep quality high.'+(LIVE&&j.ratedAt&&!rateLocked(j)?' You can change it for '+rateLeft(j)+' more min.':'')+'</div>':''}</div>`:''}
  </section>`;
 }
 
@@ -1392,7 +1395,7 @@ function mapJob(r){
  const wm=r.when_mode;
  const whenT=svc==='snow'?'Next storm':wm==='asap'?'ASAP':wm==='today'?'Today':wm==='date'&&r.requested_at?fmtDate(String(r.requested_at).slice(0,10)):'Tomorrow';
  return {id:r.id,order:o.batch||r.id,svc,sizeLabel,extras,price:+r.price||0,zone:r.zone||r.city||'',address:r.address||'',whenText:whenT,
-  status:SRV_STATUS[r.status]||'dispatching',srv:r.status,rating:+r.rating||0,t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,lastMsg:r.last_msg||null,created:Date.parse(r.created_at)||Date.now(),
+  status:SRV_STATUS[r.status]||'dispatching',srv:r.status,rating:+r.rating||0,ratedAt:r.rated_at?Date.parse(r.rated_at):0,t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,lastMsg:r.last_msg||null,created:Date.parse(r.created_at)||Date.now(),
   doneAt:r.completed_at?Date.parse(r.completed_at):undefined,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
   storm:svc==='snow'&&st?{mult:st.active?st.mult:1,tier:st.active?st.tier:'No snow forecast',phase:st.phase,inches:st.inches,lvl:r.level||'standard'}:null}
 }
@@ -1402,7 +1405,7 @@ async function refreshJobs(initial){
  try{
   const rows=await api('/requests'),rt=rtLoad(),prev={};S.jobs.forEach(j=>{prev[j.id]=j});
   const before=S.jobs.map(j=>j.id+j.status+j.price).join('|');
-  S.jobs=rows.map(mapJob).filter(Boolean).map(j=>{j.rating=j.rating||rt[j.id]||0;j.noted=prev[j.id]?prev[j.id].noted:(initial?j.status:undefined);return j});
+  S.jobs=rows.map(mapJob).filter(Boolean).map(j=>{j.rating=j.rating||(j.ratedAt?0:rt[j.id])||0;j.noted=prev[j.id]?prev[j.id].noted:(initial?j.status:undefined);return j});
   const after=S.jobs.map(j=>j.id+j.status+j.price).join('|');
   save();if(before!==after&&!typing())render();
  }catch(e){if(e.code===401||e.code===403)forceOut(e.message)}
@@ -1655,9 +1658,9 @@ lback:()=>{stopHandoffPoll();ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginF
  delyes:()=>{if(LIVE){SES=null;saveSes()}try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch(e){}
   S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast(LIVE?'Signed out and local data cleared. To delete your TAZK account, contact us.':'Your account data was deleted')},
  track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
- rate:a=>{const j=S.jobs.find(x=>x.id===a.j);if(!j)return;const prev=j.rating;j.rating=+a.n;
+ rate:a=>{const j=S.jobs.find(x=>x.id===a.j);if(!j)return;if(rateLocked(j)){toast('Your rating is final. Thank you for it.');return}const prev=j.rating;j.rating=+a.n;if(!j.ratedAt)j.ratedAt=Date.now();
   if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}
-   api('/requests/'+j.id+'/rating',{method:'POST',body:{rating:j.rating}}).catch(e=>{j.rating=prev;render();toast(e.message)})}
+   api('/requests/'+j.id+'/rating',{method:'POST',body:{rating:j.rating}}).then(r=>{if(r&&r.rated_at)j.ratedAt=Date.parse(r.rated_at)||j.ratedAt}).catch(e=>{j.rating=prev;render();toast(e.message)})}
   save();render()},
  cxl:a=>{ui.cancelAsk=a.j;render()},
  cxlno:()=>{ui.cancelAsk=null;render()},
