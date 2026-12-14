@@ -290,6 +290,7 @@ function forceOut(msg){SES=null;saveSes();auth=false;LOADED=false;ui.au={ph:'',e
 const typing=()=>{const a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.type!=='range'&&a.id!=='aupw'&&a.id!=='auem')};
 // run a server change, then reload so the screen always shows what is really saved
 async function act(fn,okMsg){try{await fn();if(okMsg)toast(okMsg);await loadDash(true);render()}catch(e){if(e.code===401||e.code===403)return forceOut(e.message);toast(e.message);await loadDash(true)}}
+async function loadCash(id){ui.cashFor=id;ui.cashRows=null;render();try{ui.cashRows=await api('/admin/crew/'+id+'/cash')}catch(e){ui.cashRows=[];toast(e.message)}render()}
 function pushCfg(){clearTimeout(CFGT);CFGT=setTimeout(()=>{if(!LIVE)return;const sc=S.serverCfg||{snow:{tiers:[]}},c=S.cfg;
  const body={payOnSite:c.payOnSite,snowWindowHours:c.snowWindowHours,rush:{asap:c.rush.asap,today:c.rush.today},
   snow:{cap:c.snow.cap,tiers:c.snow.tiers.map((t,i)=>Object.assign({},(sc.snow.tiers||[])[i]||{},{label:t.n,max:t.max,mult:t.m})),levels:Object.fromEntries(Object.entries(c.snow.levels).map(([k,l])=>[k,{mult:l.m}]))},
@@ -391,7 +392,11 @@ function viewStorm(){
 function viewCrew(){
  return `<div class="top"><div><h1>Crew</h1><div class="muted">Your team and their cash. Mark someone verified only after their identity and background check are done: customers see a check next to their name.</div></div></div>
  <section class="card line"><div class="tablew"><table><thead><tr><th>Name</th><th>Status</th><th>Zone</th><th>${LIVE?'Jobs done':'Jobs today'}</th><th>Earned</th><th>Cash to turn in</th>${LIVE?'<th>Rating</th><th>Verified</th>':''}<th></th></tr></thead><tbody>
- ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td class="num">${c.rating?'&#9733; '+c.rating+' <span class="sm muted">('+c.nr+')</span>':'—'}</td><td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td>${c.cash>0?`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`:''}</td></tr>`).join('')}</tbody></table></div></section>
+ ${S.crew.map(c=>`<tr><td><div class="row" style="gap:6px"><b>${esc(c.n)}</b>${c.verified?VCHK:''}</div>${c.phone?`<div class="sm muted">${esc(c.phone)}</div>`:''}</td><td><span class="pill ${c.online?'g':'n'}">${c.online?'On shift':'Off shift'}</span></td><td>${esc(c.zone)}</td><td class="num">${c.jobs}</td><td class="num">${LIVE?'—':money(c.earn)}</td><td class="num">${money(c.cash)}</td>${LIVE?`<td class="num">${c.rating?'&#9733; '+c.rating+' <span class="sm muted">('+c.nr+')</span>':'—'}</td><td><button class="btn sm ${c.verified?'ghost':''}" data-a="verify" data-i="${c.id}">${c.verified?'Remove verification':'Mark verified'}</button></td>`:''}<td><div class="row" style="gap:6px;flex-wrap:nowrap">${c.cash>0?(LIVE&&ui.tiFor===c.id?`<label class="sr" for="tiamt">Amount</label><input id="tiamt" type="number" min="0.01" step="0.01" max="${c.cash}" value="${c.cash}" style="width:90px"><button class="btn sm" data-a="tiok" data-i="${c.id}">Save</button><button class="btn sm ghost" data-a="tino">Cancel</button>`:`<button class="btn sm ghost" data-a="turnin" data-i="${c.id}">Mark turned in</button>`):''}${LIVE?`<button class="btn sm ghost" data-a="cashlog" data-i="${c.id}">History</button>`:''}</div></td></tr>`).join('')}</tbody></table></div></section>
+ ${LIVE&&ui.cashFor?(()=>{const cc=S.crew.find(x=>x.id===ui.cashFor)||{n:'Crew'};const rows=ui.cashRows;
+  return `<section class="card line"><div class="row between"><h3>Cash history: ${esc(cc.n)}</h3><button class="btn sm ghost" data-a="cashclose">Close</button></div>
+  ${rows===null?'<div class="muted sm">Loading...</div>':rows.length?`<div class="tablew"><table><thead><tr><th>When</th><th>What</th><th>Amount</th><th>Owed after</th><th>Recorded by</th><th>Note</th></tr></thead><tbody>
+  ${rows.map(r=>`<tr><td>${esc(new Date(r.created_at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))}</td><td>${r.kind==='collected'?'Collected on site':r.kind==='turned_in'?'Turned in':'Adjusted'}</td><td class="num">${money(Math.abs(+r.amount))}</td><td class="num">${money(+r.balance_after)}</td><td>${esc(r.by||'')}</td><td>${esc(r.note||'')}</td></tr>`).join('')}</tbody></table></div>`:'<div class="muted sm">No cash yet.</div>'}</section>`})():''}
  <section class="card line"><div class="row between"><h3>Crew applications</h3><span class="muted sm">Partner Pros are closed for now</span></div>
  ${S.apps.filter(a=>a.st==='new').map(a=>`<div class="li"><div><b>${esc(a.n)}</b><div class="sm muted">${esc(a.phone)}${a.email?' · '+esc(a.email):''} · ${esc(a.zone)} · ${esc(a.skills)}</div></div><div class="row"><button class="btn sm" data-a="appok" data-i="${a.id}">Approve</button><button class="btn sm ghost" data-a="appno" data-i="${a.id}">Decline</button></div></div>`).join('')||'<div class="muted">No new applications.</div>'}</section>`;
 }
@@ -470,6 +475,12 @@ const A={
  dn:()=>{try{Notification.requestPermission().then(()=>render())}catch(e){}},
  pushon:async()=>{await pushSync(true);render();toast(PUSH==='on'?'Alerts are on for this device':'Alerts are not on yet')},
  cxl:a=>{ui.cancelAsk=a.i;render()},
+ tino:()=>{ui.tiFor=null;render()},
+ tiok:a=>{const c=S.crew.find(x=>x.id===a.i),el=document.getElementById('tiamt'),v=Math.round(parseFloat(el&&el.value)*100)/100;if(!c)return;
+  if(!(v>0)||v>c.cash+0.001){toast('Enter an amount up to '+money(c.cash));return}
+  ui.tiFor=null;act(async()=>{await api('/admin/crew/'+c.id+'/turn-in',{method:'POST',body:{amount:v}});if(ui.cashFor===c.id)loadCash(c.id)},c.n+' turned in '+money(v))},
+ cashlog:a=>{loadCash(a.i)},
+ cashclose:()=>{ui.cashFor=null;ui.cashRows=null;render()},
  cxlno:()=>{ui.cancelAsk=null;render()},
  cxlyes:a=>{ui.cancelAsk=null;act(()=>api('/requests/'+a.i+'/status',{method:'PATCH',body:{status:'cancelled'}}),'Job cancelled. The customer and the operator were told.')},
  capon:()=>{S.cfg.capacity.enabled=!S.cfg.capacity.enabled;render();pushCfg()},
@@ -489,7 +500,7 @@ const A={
  cfg:()=>{ui.showCfg=!ui.showCfg;render()},
  copycfg:()=>{const t=$('#cfgtxt');if(!t)return;const done=()=>toast('Config copied');
   try{navigator.clipboard.writeText(t.value).then(done,()=>{t.select();toast('Select and copy the text')})}catch(e){t.select();toast('Select and copy the text')}},
-turnin:a=>{const c=S.crew.find(x=>x.id===a.i);if(LIVE&&c){act(()=>api('/admin/crew/'+c.id+'/turn-in',{method:'POST'}),c.n+' turned in '+money(c.cash));return}if(c){log(c.n+' turned in '+money(c.cash));c.cash=0;save();render()}},
+turnin:a=>{const c=S.crew.find(x=>x.id===a.i);if(LIVE&&c){ui.tiFor=c.id;render();setTimeout(()=>{const i=document.getElementById('tiamt');if(i){i.focus();i.select()}},30);return}if(c){log(c.n+' turned in '+money(c.cash));c.cash=0;save();render()}},
  appok:a=>{const p=S.apps.find(x=>x.id===a.i);if(LIVE&&p){act(async()=>{const r=await api('/admin/applications/'+p.id+'/approve',{method:'POST'});toast(r.linked_account?p.n+' is now Crew':p.n+' approved. They get Crew access when they sign up with that email.')});return}if(p){p.st='ok';S.crew.push({id:'c'+Date.now(),n:p.n,online:false,jobs:0,earn:0,cash:0,zone:p.zone});log('Approved '+p.n+' to the Crew');save();render()}},
  appno:a=>{const p=S.apps.find(x=>x.id===a.i);if(LIVE&&p){act(()=>api('/admin/applications/'+p.id+'/decline',{method:'POST'}),'Declined '+p.n);return}if(p){p.st='no';log('Declined '+p.n);save();render()}},
  addbuyer:()=>{const n=['Sara F.','Dan K.','Nina R.','Paul V.','Eli C.','Gina M.'][S.buyers.length%6],t=S.buyers.length%3===0?'vip':'season';
