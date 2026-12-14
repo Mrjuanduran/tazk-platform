@@ -501,21 +501,23 @@ const b64u=s=>{const r=atob((s+'='.repeat((4-s.length%4)%4)).replace(/-/g,'+').r
 const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 const pushOK=()=>'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
 let PUSH='off'; // on | off (can be turned on) | blocked | ios-install | unsupported
+let PUSH_ERR='';
 async function pushSync(ask){
- if(!LIVE||!SES)return PUSH;
+ if(!LIVE)return PUSH;
+ if(!SES)return PUSH='signin';
  if(!pushOK())return PUSH=(isIOS&&!isStandalone())?'ios-install':'unsupported';
  if(Notification.permission==='denied')return PUSH='blocked';
  let perm=Notification.permission;
- if(perm!=='granted'){if(!ask)return PUSH='off';perm=await Notification.requestPermission();if(perm!=='granted')return PUSH=perm==='denied'?'blocked':'off'}
+ if(perm!=='granted'){if(!ask)return PUSH='off';perm=await Notification.requestPermission();if(perm!=='granted')return PUSH=perm==='denied'?'blocked':'dismissed'}
  try{
   const reg=await navigator.serviceWorker.ready,k=await api('/push/key');
-  if(!k.enabled||!k.key)return PUSH='off';
+  if(!k.enabled||!k.key)return PUSH='server-off';
   let sub=await reg.pushManager.getSubscription();
   if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(k.key)});
   const j=sub.toJSON();
   await api('/push/subscribe',{method:'POST',body:{endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth}});
   return PUSH='on'
- }catch(e){return PUSH='off'}
+ }catch(e){PUSH_ERR=(e&&e.message)||'unknown error';console.warn('TAZK push',e);return PUSH='error'}
 }
 let AUC=null;
 function chime(){try{AUC=AUC||new (window.AudioContext||window.webkitAudioContext)();if(AUC.state==='suspended')AUC.resume();const t=AUC.currentTime;
@@ -663,7 +665,17 @@ function note(key,type,title,body){
  return true;
 }
 function askPush(){
- if(LIVE){pushSync(true).then(s=>{if(s==='on'){A.push=true;saveA();toast('Alerts are on for this device')}else if(s==='ios-install')toast('On iPhone, add TAZK to your Home Screen first, then open it from there');else if(s==='blocked')toast('Alerts are blocked in your browser settings');else toast('Alerts are not available right now');render()});return}
+ if(LIVE){
+  if(!SES){goLogin(null);toast('Sign in first. Then tap Allow notifications again.');return}
+  pushSync(true).then(s=>{
+   if(s==='on'){A.push=true;saveA();toast('Alerts are on for this device')}
+   else if(s==='ios-install')toast('On iPhone, add TAZK to your Home Screen first, then open it from there');
+   else if(s==='blocked')toast('Notifications are blocked for this site. Allow them in your browser settings.');
+   else if(s==='dismissed')toast('Tap Allow notifications again and choose Allow.');
+   else if(s==='unsupported')toast('This browser cannot receive alerts. Try Chrome or Safari.');
+   else if(s==='server-off')toast('Alerts are not set up on the server yet.');
+   else toast('Could not turn on alerts: '+PUSH_ERR);
+   render()});return}
  try{
   if(!('Notification' in window)){toast('This browser does not support notifications');return}
   Notification.requestPermission().then(p=>{if(p==='granted'){A.push=true;saveA();toast('Notifications allowed')}else toast('Notifications are blocked in this browser');render()});
@@ -672,10 +684,10 @@ function askPush(){
 async function loadForecast(){
  const c=CITY[A.city];if(!c)return;
  try{
-  const u='https://api.open-meteo.com/v1/forecast?latitude='+c.lat+'&longitude='+c.lon+'&hourly=snowfall&daily=snowfall_sum&precipitation_unit=inch&timezone=America%2FChicago&forecast_days=3&past_hours=24';
-  const r=await fetch(u);if(!r.ok)throw new Error('forecast');
-  const j=await r.json();
-  F={ok:true,city:A.city,days:j.daily.time,d:j.daily.snowfall_sum,ht:j.hourly.time,hs:j.hourly.snowfall,at:Date.now()};
+  // Same forecast the server prices with (National Weather Service, through the TAZK API).
+  const r=await fetch(API_URL+'/forecast');if(!r.ok)throw new Error('forecast');
+  const j=await r.json();if(!j.ok)throw new Error('forecast');
+  F={ok:true,city:A.city,days:j.days,d:j.d,ht:j.ht,hs:j.hs,at:Date.now()};
   try{localStorage.setItem('tazk-fc-v1',JSON.stringify(F))}catch(e){}
  }catch(e){return}
  checkStormNotes();
@@ -1256,7 +1268,7 @@ async function joinWL(d,q){
 function viewWaitlist(){return `<div class="row"><button class="x" data-a="home" aria-label="Back">${ic('back',20)}</button><h2>You are on the waitlist</h2></div>
  <section class="card ring"><b>We are at full capacity right now.</b><div class="muted">We saved your request. If a spot opens we will send you an alert and you can book it. This does not guarantee service, so please plan for it.</div><button class="btn" data-a="home">Back to home</button></section>`}
 function pushCard(){
- if(PUSH==='off'&&pushOK())return `<section class="card line"><b>Get alerts for this order</b><div class="sm muted">We will tell you when your operator is assigned, on the way and done, even if the app is closed.</div><button class="btn lime sm2" data-a="enpush">Turn on alerts</button></section>`;
+ if(['off','dismissed','error'].includes(PUSH)&&pushOK())return `<section class="card line"><b>Get alerts for this order</b><div class="sm muted">We will tell you when your operator is assigned, on the way and done, even if the app is closed.</div><button class="btn lime sm2" data-a="enpush">Turn on alerts</button></section>`;
  if(PUSH==='ios-install')return `<section class="card line"><b>Get alerts on iPhone</b><div class="sm muted">Tap Share, then Add to Home Screen, and open TAZK from your Home Screen. Then turn on alerts in Account.</div></section>`;
  return ''}
 function viewTrack(){
