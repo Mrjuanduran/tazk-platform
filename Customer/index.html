@@ -132,6 +132,11 @@ input.bad,select.bad{border-color:var(--crit)!important;box-shadow:0 0 0 3px col
 .step.done{color:var(--ink)} .step.done i{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .step.cur{color:var(--ink);font-weight:700} .step.cur i{background:var(--lime);border-color:var(--ink)}
 .map{width:100%;height:auto;border-radius:16px;display:block}
+.lmap-slot{height:220px;border-radius:16px;overflow:hidden;background:var(--bg)}.lmap-slot>div{height:100%;width:100%}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap}.thumbs a,.thumbs span{width:76px;height:76px;border-radius:12px;overflow:hidden;background:var(--line);display:inline-flex;align-items:center;justify-content:center}.thumbs img{width:100%;height:100%;object-fit:cover}
+.issue{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:12px}
+.issue textarea{min-height:84px}
+.chip.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .stars{display:flex;gap:4px}
 .stars button{width:48px;height:48px;border-radius:50%;border:0;background:var(--bg);color:var(--muted);display:inline-flex;align-items:center;justify-content:center}
 .stars button.on{background:var(--lime);color:var(--on-lime)}
@@ -204,6 +209,7 @@ img.avatar{object-fit:cover;display:block}
 @keyframes enter{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){.sp-w i,.sp-bang,.sp-tag{animation:none;opacity:1;transform:none}#splash{transition:none}#app.enter main{animation:none}.switch::after{transition:none}}
 
+.langb{border:1px solid var(--line);background:transparent;color:inherit;border-radius:16px;min-height:32px;min-width:44px;padding:0 10px;font-weight:700;font-size:13px;margin-right:2px}
 .hb{position:relative;border:0;background:transparent;min-width:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;padding:2px}
 .badge{position:absolute;top:4px;right:2px;min-width:18px;height:18px;border-radius:9px;background:var(--lime);color:#0B0B0B;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0 5px}
 .storm{background:var(--inv-bg);color:var(--inv-fg);box-shadow:0 0 0 2px var(--lime)}
@@ -335,9 +341,274 @@ img{max-width:100%}
 <div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-logo"><span class="sp-w"><i style="--d:0">T</i><i style="--d:1">A</i><i style="--d:2">Z</i><i style="--d:3">K</i></span><b class="sp-bang">!</b></div><div class="sp-tag">Life happens. We handle it.</div></div></div>
 
 <script>
+const ES_DICT={
+// navigation and common
+"Home":"Inicio","Activity":"Actividad","Plans":"Planes","Account":"Cuenta","Back":"Atrás","Main":"Principal","Help":"Ayuda","Services":"Servicios",
+"Send":"Enviar","Add":"Agregar","Continue":"Continuar","Verify":"Verificar","Copy":"Copiar","Share":"Compartir","Install":"Instalar","More":"Más","Fewer":"Menos",
+"Done":"Listo","Cancelled":"Cancelado","Completed":"Completado","Working":"Trabajando","In progress":"En curso","Today":"Hoy","Tomorrow":"Mañana","Total":"Total",
+"Name":"Nombre","Phone":"Teléfono","Email":"Correo","City":"Ciudad","Date":"Fecha","Notes":"Notas","Where":"Dónde","Code":"Código","Message":"Mensaje","Notification":"Notificación",
+"Light":"Claro","Dark":"Oscuro","System":"Sistema","Other":"Otro","Dog":"Perro","Cat":"Gato","Dog and cat":"Perro y gato","No pets":"Sin mascotas","Studio":"Estudio",
+"Snow":"Nieve","Cleaning":"Limpieza","Turnover":"Preparación","Handyman":"Reparaciones","Standard":"Estándar","Payment":"Pago","Appearance":"Apariencia","Notifications":"Notificaciones",
+"Alerts":"Alertas","Crew":"Equipo","Admin":"Admin","Found":"Encontrada","Subscribed":"Suscrito","Got it":"Entendido","Not now":"Ahora no","Maybe later":"Quizás después","Skip for now":"Omitir por ahora",
+"Wheaton, IL":"Wheaton, IL","US +1":"EE. UU. +1","Country code":"Código de país",
+// services
+"Snow removal":"Remoción de nieve","Battery boost":"Arranque de batería","Move-out cleaning":"Limpieza de mudanza","Junk removal":"Retiro de basura","Property turnover":"Preparación de propiedad",
+"Snow removal, featured":"Remoción de nieve, destacado","Battery boost, featured":"Arranque de batería, destacado",
+"Dead battery in the cold":"Batería muerta por el frío","Move-in and move-out, top to bottom":"Mudanza de entrada o salida, de arriba abajo","Sofas, mattresses, garage cleanouts":"Sofás, colchones, limpieza de garaje",
+"Repairs and small fixes":"Reparaciones y arreglos pequeños","Ready to rent between tenants":"Lista para rentar entre inquilinos","Entryway included. Add driveway and cars":"Entrada incluida. Agrega la entrada de autos y los carros",
+"Car will not start? We come to you and get you going.":"¿Tu carro no arranca? Vamos a donde estés y te ponemos en marcha.",
+"Book a boost":"Pide un arranque","Book anytime, 24/7":"Reserva a cualquier hora, 24/7","Book from":"Reserva desde","Book now for":"Reserva ahora por","Snow removal from":"Remoción de nieve desde",
+"Coming soon: Turnover, Junk removal, Handyman.":"Muy pronto: preparación de propiedad, retiro de basura y reparaciones.","Other services":"Otros servicios","This service":"Este servicio",
+"What can we":"¿Qué podemos","handle today?":"resolver hoy?","Life happens. We handle it.":"La vida pasa. Nosotros nos encargamos.","TAZK! Life happens. We handle it.":"¡TAZK! La vida pasa. Nosotros nos encargamos.",
+"Winter is here":"Llegó el invierno","Your entryway cleared from":"Tu entrada despejada desde",". Add the driveway and your car in one tap.":". Agrega la entrada de autos y tu carro con un toque.",
+"Add the driveway and your car in one tap.":"Agrega la entrada de autos y tu carro con un toque.",
+// quote and booking
+"Your quote":"Tu cotización","Service level":"Nivel de servicio","Service subtotal":"Subtotal del servicio","Home size":"Tamaño de la casa","Unit size":"Tamaño de la unidad","Time needed":"Tiempo necesario",
+"When and details":"Cuándo y detalles","Pick a date":"Elige una fecha","Pick a day":"Elige un día","Pick a date for the visit.":"Elige una fecha para la visita.",
+"Pick a day from tomorrow up to 90 days ahead. For today, choose Today.":"Elige un día desde mañana hasta 90 días después. Para hoy, elige Hoy.",
+"ASAP, +25%":"Lo antes posible, +25%","Today, +10%":"Hoy, +10%","Today, with":"Hoy, con","Next storm":"Próxima tormenta","Next storm · in about":"Próxima tormenta · en unas",
+"1 bedroom":"1 recámara","2 bedrooms":"2 recámaras","3+ bedrooms":"3+ recámaras","1 hour":"1 hora","2 hours":"2 horas","Half day":"Medio día","1 large item":"1 artículo grande","A few items":"Algunos artículos","Full truckload":"Camión completo",
+"Driveway":"Entrada de autos","With driveway":"Con entrada de autos","Vehicle dig-out":"Desenterrar vehículo","Salt the walkway":"Sal en el camino","Sweep the area after":"Barrer el área al final",
+"Inside fridge and oven":"Dentro del refrigerador y horno","Interior windows":"Ventanas interiores","Carpet shampoo":"Lavado de alfombra","Paint touch-up":"Retoques de pintura","Rekey locks":"Cambio de combinación de cerraduras",
+"Leftover item haul-away":"Retiro de artículos sobrantes","Carry from upstairs":"Bajar desde el piso de arriba","Garage or basement":"Garaje o sótano","Battery health test":"Prueba de batería","Parts pickup":"Recoger piezas",
+"Pets at the property":"Mascotas en la propiedad","Pets at the property?":"¿Hay mascotas en la propiedad?","Notes for the crew (gate code, parking)":"Notas para el equipo (código del portón, estacionamiento)",
+"Street address":"Dirección","Street address and unit":"Dirección y número de unidad","Primary address":"Dirección principal","Your city or ZIP code":"Tu ciudad o código postal","Other area":"Otra zona","Somewhere else":"En otro lugar",
+"Add the street address so the operator can find you.":"Agrega la dirección para que el operador te encuentre.",
+"Add your first and last name and mobile number to book.":"Agrega tu nombre, apellido y celular para reservar.","Add your first and last name.":"Agrega tu nombre y apellido.","Add a 10 digit mobile number.":"Agrega un celular de 10 dígitos.",
+"Add another service":"Agregar otro servicio",", one combined quote":", una sola cotización combinada","We fill this in every time you book.":"Lo llenamos cada vez que reservas.",
+"So your crew knows who to look for.":"Para que tu equipo sepa a quién buscar.","Your details":"Tus datos","Your full name":"Tu nombre completo","Full name":"Nombre completo","First and last name":"Nombre y apellido",
+"Mobile number":"Celular","Phone number":"Número de teléfono","Email address":"Correo electrónico","Phone or email":"Teléfono o correo","Phone number or email":"Teléfono o correo",
+"The price you see is locked when you book.":"El precio que ves queda fijo al reservar.","The final price depends on size and add-ons, and it is locked before you book.":"El precio final depende del tamaño y los extras, y queda fijo antes de reservar.",
+"The price follows the live forecast and the service level you pick. It is locked when you book.":"El precio sigue el pronóstico en vivo y el nivel de servicio que eliges. Queda fijo al reservar.",
+"The price is now":"El precio ahora es","(the forecast or the date changed it). Review it and tap Book again.":"(cambió el pronóstico o la fecha). Revísalo y toca Reservar de nuevo.",
+"Part of your order may already be booked. Check Activity before trying again.":"Parte de tu pedido puede estar ya reservada. Revisa Actividad antes de intentar de nuevo.",
+"Pay on site":"Pago en sitio","Pay on site: you pay your operator":"Pago en sitio: le pagas a tu operador","when the job is done.":"cuando termine el trabajo.",
+"Pay your operator when the job is done. Nothing due today.":"Le pagas a tu operador cuando termine el trabajo. Hoy no pagas nada.","Pay your operator on site. Nothing due today.":"Le pagas a tu operador en sitio. Hoy no pagas nada.",
+"Pay when you book.":"Pagas al reservar.","Pay when you book. Demo: nothing is charged.":"Pagas al reservar. Demo: no se cobra nada.","Card in the app":"Tarjeta en la app","Card in the app. Demo: nothing is charged.":"Tarjeta en la app. Demo: no se cobra nada.",
+"Pay on site means you book without a card. You pay your operator the price you saw when you booked, once the job is done. You can change this any time in Account.":"Pago en sitio significa que reservas sin tarjeta. Le pagas a tu operador el precio que viste al reservar, cuando termine el trabajo. Puedes cambiarlo cuando quieras en Cuenta.",
+"Demo mode, no card is charged":"Modo demo, no se cobra a ninguna tarjeta","Verify and book":"Verificar y reservar","Booked, price locked":"Reservado, precio fijo",
+"Booked. Finding your operator.":"Reservado. Buscando a tu operador.","Booked. We are finding your crew.":"Reservado. Estamos buscando a tu equipo.","Booking cancelled. Nothing is due.":"Reserva cancelada. No debes nada.",
+"I could not match a service. Try naming it, like cleaning, junk removal or snow, or pick one below.":"No encontré ese servicio. Escribe el nombre, como limpieza, retiro de basura o nieve, o elige uno abajo.",
+// snow
+"Active clearing":"Limpieza activa","VIP Always Clear":"VIP Siempre Despejado","After the storm":"Después de la tormenta","During the storm":"Durante la tormenta","Before the storm":"Antes de la tormenta",
+"Light snow":"Nieve ligera","Moderate snow":"Nieve moderada","Heavy snow":"Nieve fuerte","Major storm":"Tormenta mayor","Heavy storm":"Tormenta fuerte","Snowfall":"Nevada","Real forecast":"Pronóstico real",
+"Light, under 3 in":"Ligera, menos de 3 pulg.","Moderate, 3 to 6 in":"Moderada, de 3 a 6 pulg.","Heavy, 6 in or more":"Fuerte, 6 pulg. o más","No snow forecast":"Sin nieve en el pronóstico","no snow forecast":"sin nieve en el pronóstico",
+"Snow pricing":"Precios de nieve","Snow pricing today":"Precios de nieve hoy","Capped at x":"Tope de x","standard price":"precio estándar","starts at":"desde",
+"We clear it after the snow stops.":"Limpiamos cuando deja de nevar.","We start while it snows and finish after.":"Empezamos mientras nieva y terminamos después.","We come before, during and after.":"Venimos antes, durante y después.",
+"One visit after the snow stops, within our usual 6 hours.":"Una visita cuando deja de nevar, dentro de nuestras 6 horas habituales.","Up to 2 visits: while it snows, plus a final pass after.":"Hasta 2 visitas: mientras nieva y una pasada final después.",
+"Up to 3 visits: before, during and after the storm.":"Hasta 3 visitas: antes, durante y después de la tormenta.","Visit starts after the snow stops, within our usual 6 hours":"La visita empieza cuando deja de nevar, dentro de nuestras 6 horas habituales",
+"Entryway and walkway cleared once per storm":"Entrada y camino despejados una vez por tormenta","Entryway, walkway and driveway":"Entrada, camino y entrada de autos",
+"Choose Standard after the storm, Active clearing during it, or VIP Always Clear.":"Elige Estándar después de la tormenta, Limpieza activa durante ella o VIP Siempre Despejado.",
+"No snow in the forecast right now. The price follows the forecast once snow is on the way.":"Ahora no hay nieve en el pronóstico. El precio sigue el pronóstico cuando venga nieve.",
+"No snow in the forecast yet. We watch it for you and come with your next snowfall.":"Todavía no hay nieve en el pronóstico. Lo vigilamos por ti y venimos con la próxima nevada.",
+"Snowfall set by the live forecast: about":"Nevada según el pronóstico en vivo: unas","Snow is on the way: about":"Viene nieve: unas","Snowing now: about":"Nevando ahora: unas","Snowing now":"Nevando ahora","Snowing now.":"Nevando ahora.",
+"Snow expected in about":"Nieve esperada en unas","Snow is expected":"Se espera nieve","Snow tomorrow":"Nieve mañana","Storm just ended":"La tormenta acaba de terminar","Just ended":"Acaba de terminar",
+"The snow has stopped.":"Ya dejó de nevar.","The storm has ended. Standard clears what is left.":"La tormenta terminó. Estándar limpia lo que quedó.","The last storm just ended (about":"La última tormenta acaba de terminar (unas",
+"Right now there is no snow in the forecast, so the storm multiplier is x1.00.":"Ahora no hay nieve en el pronóstico, así que el multiplicador de tormenta es x1.00.","Right now:":"Ahora:",
+"Snow prices follow the live forecast: more inches means more work and a higher price. On top of that you choose a level: Standard after the storm, Active clearing during it, or VIP Always Clear.":"Los precios de nieve siguen el pronóstico en vivo: más pulgadas significan más trabajo y un precio más alto. Además eliges un nivel: Estándar después de la tormenta, Limpieza activa durante ella o VIP Siempre Despejado.",
+"The driveway adds":"La entrada de autos suma","and each vehicle":"y cada vehículo","so you never pay more than that.":"para que nunca pagues más que eso.","Demo: storm preview":"Demo: vista previa de tormenta",
+"Heads up: possible delays":"Aviso: posibles retrasos","Delay notice":"Aviso de retraso","Heavy snow and many pending jobs may push visits past our usual":"Mucha nieve y muchos trabajos pendientes pueden retrasar las visitas más allá de nuestras habituales",
+"Heavy snow and many pending jobs. We expect to reach you about":"Mucha nieve y muchos trabajos pendientes. Esperamos llegar a ti unas",
+"hours after the snow stops. We are telling you now so you can plan.":"horas después de que deje de nevar. Te avisamos ahora para que puedas planear.",
+"hours after the snow stops. We will keep updating you here.":"horas después de que deje de nevar. Te seguiremos informando aquí.",
+"hours after the snow stops. We would rather tell you now than leave you waiting. You will get updates here.":"horas después de que deje de nevar. Preferimos decírtelo ahora que dejarte esperando. Recibirás novedades aquí.",
+// plans
+"Season pass":"Pase de temporada","Snow Season Pass":"Pase de Temporada de Nieve","VIP All-Access Pass":"Pase VIP Acceso Total","Winter Roadside Club":"Club de Asistencia de Invierno","Landlord Monthly Care":"Cuidado Mensual para Arrendadores",
+"per month":"al mes","prepaid for the season":"prepagado por la temporada","Get this plan":"Obtener este plan","Request this plan":"Solicitar este plan","Join the waitlist":"Unirme a la lista de espera","Sold out · Join the waitlist":"Agotado · Únete a la lista de espera",
+"On the waitlist":"En la lista de espera","You are on the waitlist":"Estás en la lista de espera","You are on the waitlist. We will tell you when passes open.":"Estás en la lista de espera. Te avisamos cuando abran los pases.",
+"Prepay or subscribe and get priority when the weather turns.":"Prepaga o suscríbete y ten prioridad cuando cambie el clima.","The rules, in plain words":"Las reglas, en palabras sencillas",
+"One visit after every real storm, with priority dispatch.":"Una visita después de cada tormenta real, con prioridad.","Always clear: before, during and after every storm.":"Siempre despejado: antes, durante y después de cada tormenta.",
+"Lower prices on battery boosts all winter.":"Precios más bajos en arranques de batería todo el invierno.","A monthly walkthrough, small repairs and turnover priority.":"Una revisión mensual, reparaciones pequeñas y prioridad para preparar la propiedad.",
+"Priority dispatch ahead of one-time bookings":"Prioridad sobre las reservas sueltas","Top priority dispatch, ahead of every other booking":"Máxima prioridad, antes que cualquier otra reserva","No storm pricing on covered storms":"Sin precio de tormenta en las tormentas cubiertas",
+"Up to 3 visits per storm: before, during and after":"Hasta 3 visitas por tormenta: antes, durante y después","Up to 3 visits per storm. Visits beyond that are not included.":"Hasta 3 visitas por tormenta. Las visitas extra no están incluidas.",
+"One visit per storm. Want us before, during and after? That is the VIP All-Access Pass.":"Una visita por tormenta. ¿Nos quieres antes, durante y después? Ese es el Pase VIP Acceso Total.",
+"Covers up to 12 storms per season. Storms 13 and up are 20% off the regular per-storm price.":"Cubre hasta 12 tormentas por temporada. De la tormenta 13 en adelante tienes 20% de descuento sobre el precio normal.",
+"Covers up to 14 storms per season. Storms 15 and up are 20% off the regular VIP per-storm price.":"Cubre hasta 14 tormentas por temporada. De la tormenta 15 en adelante tienes 20% de descuento sobre el precio VIP normal.",
+"A storm counts when the forecast is 2 inches or more. Lighter snow does not use up a storm, and you can still book it for 20% off.":"Una tormenta cuenta cuando el pronóstico es de 2 pulgadas o más. La nieve más ligera no gasta una tormenta y aun así puedes reservarla con 20% de descuento.",
+"A storm counts when the forecast is 2 inches or more. Lighter snow does not use up a storm.":"Una tormenta cuenta cuando el pronóstico es de 2 pulgadas o más. La nieve más ligera no gasta una tormenta.",
+"We schedule each visit for you. You do not need to book every storm.":"Programamos cada visita por ti. No tienes que reservar cada tormenta.","We schedule the visits for you based on the live forecast.":"Programamos las visitas por ti según el pronóstico en vivo.",
+"Season passes are in a private pilot. We will reach out to you soon.":"Los pases de temporada están en un piloto privado. Te contactaremos pronto.","Plan added. It shows in Admin as recurring revenue.":"Plan agregado.",
+// tracking and status
+"Order tracking":"Seguimiento del pedido","Matching an operator":"Buscando operador","Dispatcher is assigning":"Despacho está asignando","Operator notified":"Operador avisado","On the way":"En camino","Operator assigned":"Operador asignado",
+"Working on it":"Trabajando en ello","Done, you are all set":"Listo, todo terminado","Your TAZK operator":"Tu operador de TAZK","Verified operator":"Operador verificado","Your operator":"Tu operador","An operator":"Un operador",
+"TAZK crew":"Equipo TAZK","Partner pro":"Profesional asociado","Arriving now":"Llegando ahora","Live location, updated":"Ubicación en vivo, actualizada","just now":"hace un momento","Just now":"Hace un momento",
+"Times are estimates; snow and traffic can change them.":"Los tiempos son estimados; la nieve y el tráfico pueden cambiarlos.",
+"The live map shows up when your operator's location comes in.":"El mapa en vivo aparece cuando llegue la ubicación de tu operador.","On the way since":"En camino desde las",
+"The last location from your operator was":"La última ubicación de tu operador fue","They are still on the way; we will alert you when they arrive.":"Sigue en camino; te avisaremos cuando llegue.",
+"The map could not load. Your operator is on the way.":"El mapa no pudo cargar. Tu operador va en camino.","Map with your operator and your address":"Mapa con tu operador y tu dirección","Map: the operator's route to your address":"Mapa: la ruta del operador a tu dirección",
+"total · one team coordinating everything":"total · un solo equipo coordinando todo","Cancel booking":"Cancelar reserva","Cancel this booking?":"¿Cancelar esta reserva?","Yes, cancel":"Sí, cancelar","Keep it":"Mantenerla",
+"This booking was cancelled. Nothing is due.":"Esta reserva fue cancelada. No debes nada.","No operator was free for this slot. A TAZK dispatcher is assigning one by hand and will confirm.":"No había operador libre para este horario. Un despachador de TAZK está asignando uno y te confirmará.",
+"Why this operator:":"Por qué este operador:","finishing another job":"terminando otro trabajo","rating, right skills,":"de calificación, habilidades adecuadas,",
+"TAZK Guarantee.":"Garantía TAZK.","Not resolved? We make it right.":"¿No se resolvió? Lo arreglamos.","The TAZK Guarantee":"La Garantía TAZK","What is the TAZK Guarantee?":"¿Qué es la Garantía TAZK?",
+"One price before you book and one team accountable for the result. If the problem is not resolved, we make it right.":"Un precio antes de reservar y un equipo responsable del resultado. Si el problema no se resuelve, lo arreglamos.",
+"One price before you book and one team accountable for the result. If the problem isn't resolved, we make it right.":"Un precio antes de reservar y un equipo responsable del resultado. Si el problema no se resuelve, lo arreglamos.",
+"One price before you book. One team accountable for the result. If it is not resolved, we make it right.":"Un precio antes de reservar. Un equipo responsable del resultado. Si no se resuelve, lo arreglamos.",
+"Rate this job":"Califica este trabajo","Your rating":"Tu calificación","Thanks, your review helps us keep quality high.":"Gracias, tu opinión nos ayuda a mantener la calidad.","You can change it for":"Puedes cambiarla por","more min.":"min más.",
+"Your rating is final. Thank you for it.":"Tu calificación es final. Gracias por darla.","1 star":"1 estrella","2 stars":"2 estrellas","3 stars":"3 estrellas","4 stars":"4 estrellas","5 stars":"5 estrellas",
+"Photos of the finished work":"Fotos del trabajo terminado","Report a problem":"Reportar un problema","What went wrong?":"¿Qué salió mal?","What went wrong":"Qué salió mal","Sorry it was not good. What went wrong?":"Lamentamos que no saliera bien. ¿Qué salió mal?",
+"Quality of the work":"Calidad del trabajo","It was late":"Llegó tarde","Nobody came":"No vino nadie","Something was damaged":"Algo se dañó","Something else":"Otra cosa","A problem":"Un problema",
+"Tell us more (optional)":"Cuéntanos más (opcional)","For example: ice was left on the steps":"Por ejemplo: quedó hielo en los escalones","Add a photo if you can (optional). It helps us fix it faster.":"Agrega una foto si puedes (opcional). Nos ayuda a resolverlo más rápido.",
+"Add a photo":"Agregar una foto","Add photo":"Agregar foto","Send report":"Enviar reporte","Sending...":"Enviando...","We got your report":"Recibimos tu reporte","Your report was resolved":"Tu reporte fue resuelto",
+"TAZK will contact you within 24 hours to make it right.":"TAZK te contactará en menos de 24 horas para arreglarlo.","Report sent. TAZK will contact you within 24 hours.":"Reporte enviado. TAZK te contactará en menos de 24 horas.",
+"That file is not a photo":"Ese archivo no es una foto","That photo could not be read":"No se pudo leer esa foto","Open photo 1":"Abrir foto 1","Open photo 2":"Abrir foto 2","Open photo 3":"Abrir foto 3",
+"Book your first service and it will show up here with live tracking.":"Reserva tu primer servicio y aparecerá aquí con seguimiento en vivo.","No jobs yet":"Todavía no hay trabajos","Browse services":"Ver servicios",
+"You have no active services yet. Tap Home to book one.":"Todavía no tienes servicios activos. Toca Inicio para reservar uno.","You have no active services. Your last one,":"No tienes servicios activos. El último,",
+", is complete.":", ya está terminado.","is in progress.":"está en curso.","is heading to you for":"va hacia ti para","is lined up for your":"está asignado para tu","We're assigning your operator":"Estamos asignando a tu operador",
+"Here is where things stand.":"Así van las cosas.","One tap to follow your service.":"Un toque para seguir tu servicio.","Open it in one tap and follow your service live.":"Ábrela con un toque y sigue tu servicio en vivo.",
+// messages
+"Write a message":"Escribe un mensaje","No messages yet. Say hi":"Todavía no hay mensajes. Saluda",", or share a gate code or parking tip.":", o comparte un código de portón o dónde estacionar.",
+"Open until the job is done. Phone numbers are never shared.":"Abierto hasta que termine el trabajo. Nunca se comparten números de teléfono.",
+"This chat is closed. Messages are open from when an operator accepts until the job is done.":"Este chat está cerrado. Los mensajes están abiertos desde que un operador acepta hasta que termina el trabajo.",
+"This chat is closed because the job is done.":"Este chat está cerrado porque el trabajo terminó.",
+// assistant
+"TAZK Assistant":"Asistente TAZK","Automated support":"Soporte automático","Support chat":"Chat de soporte","Chat with TAZK support, 24/7":"Chatea con soporte de TAZK, 24/7","Online 24/7":"En línea 24/7","Ask about your service":"Pregunta por tu servicio",
+"Where is my service?":"¿Dónde está mi servicio?","Will the storm delay me?":"¿La tormenta me va a retrasar?","How much is snow removal?":"¿Cuánto cuesta quitar la nieve?","How does pay on site work?":"¿Cómo funciona el pago en sitio?",
+"Where do you work?":"¿Dónde trabajan?","Where is TAZK available?":"¿Dónde está disponible TAZK?","How much":"Cuánto",
+"Hi, I'm the TAZK assistant. I'm here 24 hours a day. Ask me about your service, snow and delays, prices, pay on site or where we work.":"Hola, soy el asistente de TAZK. Estoy aquí las 24 horas. Pregúntame por tu servicio, la nieve y los retrasos, los precios, el pago en sitio o dónde trabajamos.",
+"Hi! I can check your service, snow and delays, prices, pay on site or where we work. What do you need?":"¡Hola! Puedo revisar tu servicio, la nieve y los retrasos, los precios, el pago en sitio o dónde trabajamos. ¿Qué necesitas?",
+"I can help with your service status, snow and delays, prices, pay on site and where we work. I can't answer that one yet.":"Puedo ayudarte con el estado de tu servicio, la nieve y los retrasos, los precios, el pago en sitio y dónde trabajamos. Esa pregunta todavía no la puedo responder.",
+"Anytime. I'm here 24 hours a day.":"A cualquier hora. Estoy aquí las 24 horas.","I checked the forecast for":"Revisé el pronóstico para",
+". No significant snow is expected in the next two days. I keep watching around the clock, and if snow is coming you will get an alert here first.":". No se espera nieve importante en los próximos dos días. Sigo vigilando a toda hora y, si viene nieve, recibirás una alerta aquí primero.",
+"The app and this assistant are open 24 hours a day, every day. You can check your service and get alerts any time. Crews work to the time window on your booking.":"La app y este asistente están abiertos las 24 horas, todos los días. Puedes revisar tu servicio y recibir alertas cuando quieras. Los equipos trabajan en el horario de tu reserva.",
+"You book without entering a card. The price you see when you book is the price you pay your operator when the job is done.":"Reservas sin poner tarjeta. El precio que ves al reservar es el que le pagas a tu operador cuando termina el trabajo.",
+"Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights. More areas are coming soon.":"Wheaton, Glen Ellyn, Naperville, Carol Stream y Glendale Heights. Muy pronto más zonas.",
+"We're starting in Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights. More areas are coming soon.":"Empezamos en Wheaton, Glen Ellyn, Naperville, Carol Stream y Glendale Heights. Muy pronto más zonas.",
+"Coming soon. Right now we serve Wheaton, Glen Ellyn, Naperville, Carol Stream and Glendale Heights.":"Muy pronto. Por ahora atendemos Wheaton, Glen Ellyn, Naperville, Carol Stream y Glendale Heights.",
+"Per storm you pick a level. Standard clears after the snow stops. Active clearing (about":"Por tormenta eliges un nivel. Estándar limpia cuando deja de nevar. Limpieza activa (cerca de",
+"%) works during the storm with a final pass after. VIP Always Clear (about x":"%) trabaja durante la tormenta con una pasada final después. VIP Siempre Despejado (cerca de x",
+") covers before, during and after. For the season: the Snow Season Pass is":") cubre antes, durante y después. Para la temporada: el Pase de Temporada de Nieve cuesta",
+"for up to 12 storms, one visit per storm after the snow stops. The VIP All-Access Pass is":"por hasta 12 tormentas, una visita por tormenta cuando deja de nevar. El Pase VIP Acceso Total cuesta",
+"for up to 14 storms with up to 3 visits per storm. Storms beyond the limit are 20% off the regular price. Details are in Plans.":"por hasta 14 tormentas con hasta 3 visitas por tormenta. Las tormentas extra tienen 20% de descuento. Los detalles están en Planes.",
+") the standard entryway visit is":") la visita estándar de la entrada cuesta","), so the storm multiplier is x":"), así que el multiplicador de tormenta es x",
+"). Your Standard visit comes right away.":"). Tu visita Estándar viene enseguida.",". Active clearing and VIP cost more.":". Limpieza activa y VIP cuestan más.",
+". We're ready. We aim to finish within":". Estamos listos. Buscamos terminar dentro de","-hour window. We expect to reach you about":" horas. Esperamos llegar a ti unas",
+". With this much snow and this many pending jobs, we may go past our usual":". Con tanta nieve y tantos trabajos pendientes, podríamos pasar de nuestras habituales",
+". We're ready.":". Estamos listos.",
+// account, sign in, alerts
+"Sign in to TAZK":"Inicia sesión en TAZK","Sign in to continue.":"Inicia sesión para continuar.","Sign out":"Cerrar sesión","Welcome to TAZK":"Bienvenido a TAZK","Check your email":"Revisa tu correo",
+"Email me a sign-in link":"Envíame un enlace para entrar","Email me a code":"Envíame un código","Continue with Email":"Continuar con correo","Continue with Google":"Continuar con Google","Continue with Apple":"Continuar con Apple",
+"What's your email?":"¿Cuál es tu correo?","What's your name?":"¿Cómo te llamas?","Last step: your email":"Último paso: tu correo","Use a different email":"Usar otro correo","Find account":"Buscar cuenta","Find my account":"Buscar mi cuenta",
+"Enter the phone number or email you used before.":"Escribe el teléfono o correo que usaste antes.","Verification code":"Código de verificación","Enter the 4-digit code":"Escribe el código de 4 dígitos","Enter the 4-digit code.":"Escribe el código de 4 dígitos.",
+"Enter the code from the email.":"Escribe el código del correo.","Resend code":"Reenviar código","Send a new code":"Enviar un código nuevo","Send a new link":"Enviar un enlace nuevo","New code":"Código nuevo","New link":"Enlace nuevo","Code sent":"Código enviado",
+"Enter a valid email.":"Escribe un correo válido.","Enter a valid email address.":"Escribe un correo electrónico válido.","Enter your name.":"Escribe tu nombre.","Enter a 10-digit US phone number.":"Escribe un teléfono de EE. UU. de 10 dígitos.",
+"Enter a 10-digit US phone number or an email.":"Escribe un teléfono de EE. UU. de 10 dígitos o un correo.","Too many codes requested. Wait a minute and try again.":"Pediste demasiados códigos. Espera un minuto e intenta de nuevo.",
+"Wait a minute before asking for another code.":"Espera un minuto antes de pedir otro código.","That code is wrong or expired. Check the latest email or send a new code.":"Ese código está mal o venció. Revisa el último correo o pide uno nuevo.",
+"That sign-in expired. Send a new link.":"Ese inicio de sesión venció. Pide un enlace nuevo.","That sign-in link expired or was already used. Ask for a new one.":"Ese enlace venció o ya se usó. Pide uno nuevo.",
+"Signing you in...":"Iniciando sesión...","You are signed in":"Ya iniciaste sesión","You are signed in. Check your quote and tap Book.":"Ya iniciaste sesión. Revisa tu cotización y toca Reservar.",
+"You are already signed in where you started.":"Ya iniciaste sesión donde empezaste.","You can close this page.":"Puedes cerrar esta página.","Continue in this browser":"Continuar en este navegador","Or continue here instead":"O continúa aquí",
+"We could not pass the sign-in back to where you started. You can continue here instead.":"No pudimos pasar el inicio de sesión a donde empezaste. Puedes continuar aquí.",
+"Then come back here: it signs you in by itself":"Luego regresa aquí: entra solo","TAZK where you started":"TAZK donde empezaste","Your quote will be waiting here.":"Tu cotización te estará esperando aquí.",
+": the app on your Home Screen or the browser tab you used. It signs you in within a few seconds, with your quote ready.":": la app en tu pantalla de inicio o la pestaña del navegador que usaste. Entras en unos segundos, con tu cotización lista.",
+", with your quote ready.":", con tu cotización lista.","We email you a":"Te enviamos un","sign-in link":"enlace para entrar","to confirm your booking. No password needed.":"para confirmar tu reserva. No necesitas contraseña.",
+". No password needed.":". No necesitas contraseña.","Sent to":"Enviado a","sent to":"enviado a","By continuing you agree to TAZK's terms and privacy policy.":"Al continuar aceptas los términos y la política de privacidad de TAZK.",
+"By continuing you agree to receive a verification code by text. Message and data rates may apply.":"Al continuar aceptas recibir un código de verificación por mensaje de texto. Pueden aplicar tarifas de mensajes y datos.",
+"Demo mode: no text or email is sent. Any 4-digit code works.":"Modo demo: no se envía ningún mensaje. Cualquier código de 4 dígitos funciona.","Demo: no code was sent. Any 4 digits work.":"Demo: no se envió ningún código. Cualquier 4 dígitos funcionan.",
+"Manage account":"Administrar cuenta","Delete everything":"Borrar todo","Keep my account":"Conservar mi cuenta","This deletes your profile, address and bookings saved on this device.":"Esto borra tu perfil, dirección y reservas guardadas en este dispositivo.",
+"Signed out and local data cleared. To delete your TAZK account, contact us.":"Sesión cerrada y datos locales borrados. Para borrar tu cuenta de TAZK, contáctanos.","Your account data was deleted":"Se borraron los datos de tu cuenta",
+"Change photo":"Cambiar foto","Your name":"Tu nombre","Push notifications":"Notificaciones push","Text messages":"Mensajes de texto","Email receipts":"Recibos por correo","Offers and winter reminders":"Ofertas y recordatorios de invierno",
+"Job updates and arrival alerts":"Novedades del trabajo y aviso de llegada","When your operator is on the way":"Cuando tu operador va en camino","Turn on alerts":"Activar alertas","Get alerts for this order":"Recibe alertas de este pedido",
+"Get alerts on this device":"Recibe alertas en este dispositivo","Get alerts on iPhone":"Recibe alertas en iPhone","Alerts are on for this device":"Las alertas están activadas en este dispositivo","Alerts are not set up on the server yet.":"Las alertas todavía no están configuradas en el servidor.",
+"Allow notifications":"Permitir notificaciones","Notifications allowed":"Notificaciones permitidas","No alerts yet":"Todavía no hay alertas","Snow alerts and job updates show up here, any time of day.":"Las alertas de nieve y las novedades de tus trabajos aparecen aquí, a cualquier hora.",
+"Allow notifications to see snow alerts and job updates while the app is open in the background.":"Permite las notificaciones para ver alertas de nieve y novedades mientras la app está abierta en segundo plano.",
+"We will tell you when your operator is assigned, on the way and done, even if the app is closed.":"Te avisamos cuando tu operador esté asignado, en camino y cuando termine, aunque la app esté cerrada.",
+"Notifications are blocked for this site. Allow them in your browser settings.":"Las notificaciones están bloqueadas para este sitio. Permítelas en la configuración del navegador.","Notifications are blocked in this browser":"Las notificaciones están bloqueadas en este navegador",
+"Notifications are not available here":"Las notificaciones no están disponibles aquí","This browser does not support notifications":"Este navegador no admite notificaciones","This browser cannot receive alerts. Try Chrome or Safari.":"Este navegador no puede recibir alertas. Prueba Chrome o Safari.",
+"Sign in first. Then tap Allow notifications again.":"Primero inicia sesión. Luego toca Permitir notificaciones otra vez.","Tap Allow notifications again and choose Allow.":"Toca Permitir notificaciones otra vez y elige Permitir.",
+"On iPhone, add TAZK to your Home Screen first, then open it from there":"En iPhone, primero agrega TAZK a tu pantalla de inicio y ábrela desde ahí","Could not turn on alerts:":"No se pudieron activar las alertas:",
+"Tap Share, then Add to Home Screen, and open TAZK from your Home Screen. Then turn on alerts in Account.":"Toca Compartir, luego Agregar a inicio, y abre TAZK desde tu pantalla de inicio. Después activa las alertas en Cuenta.",
+"Add TAZK to your home screen":"Agrega TAZK a tu pantalla de inicio","Add to Home Screen":"Agregar a inicio","Add to Home screen":"Agregar a inicio","Install TAZK":"Instalar TAZK","Install app":"Instalar app","Keep TAZK one tap away":"Ten TAZK a un toque",
+"Open TAZK from your home screen.":"Abre TAZK desde tu pantalla de inicio.","Open TAZK on your phone, then add it to your home screen from the browser menu.":"Abre TAZK en tu teléfono y agrégala a tu pantalla de inicio desde el menú del navegador.",
+". TAZK is now one tap away.":". TAZK ya está a un toque.","in the bar at the bottom of Safari.":"en la barra de abajo de Safari.","menu in Chrome, then tap":"en el menú de Chrome y luego toca","Scroll down and tap":"Baja y toca","Tap":"Toca","Open the":"Abre el",
+// errors and status
+"Connecting to TAZK, one moment...":"Conectando con TAZK, un momento...","Could not reach TAZK.":"No se pudo conectar con TAZK.","Could not reach TAZK. Check your connection and try again.":"No se pudo conectar con TAZK. Revisa tu conexión e intenta de nuevo.",
+"Check your connection and try again.":"Revisa tu conexión e intenta de nuevo.","Something went wrong. Try again.":"Algo salió mal. Intenta de nuevo.","Could not complete that. Try again.":"No se pudo completar. Intenta de nuevo.","One moment.":"Un momento.","One moment...":"Un momento...",
+"TAZK is not available in your area yet. It is coming soon.":"TAZK todavía no está disponible en tu zona. Muy pronto.","TAZK is not available in this area yet":"TAZK todavía no está disponible en esta zona","Not available in your area yet":"Todavía no disponible en tu zona",
+"TAZK is not available in":"TAZK no está disponible en","is coming soon.":"llega muy pronto.","is coming soon. Right now we offer move-out cleaning, snow removal and battery boost.":"llega muy pronto. Por ahora ofrecemos limpieza de mudanza, remoción de nieve y arranque de batería.",
+"We are at full capacity right now.":"En este momento estamos a capacidad completa.","Back to home":"Volver al inicio",
+"We saved your request. If a spot opens we will send you an alert and you can book it. This does not guarantee service, so please plan for it.":"Guardamos tu solicitud. Si se abre un lugar te enviaremos una alerta y podrás reservarlo. Esto no garantiza el servicio, así que tenlo en cuenta.",
+"This account is for the TAZK":"Esta cuenta es para la app de TAZK","app. Use a customer account here.":". Aquí usa una cuenta de cliente.",
+// server messages a customer can see
+"Add your full name and phone number to book":"Agrega tu nombre completo y teléfono para reservar","Pick a service":"Elige un servicio","Choose your city":"Elige tu ciudad","We are not in that city yet":"Todavía no estamos en esa ciudad",
+"Pay on site is not available right now":"El pago en sitio no está disponible en este momento","Card payments open soon. Choose pay on site":"Los pagos con tarjeta llegan pronto. Elige pago en sitio",
+"Your pass already covers an open booking. It can cover the next one when that job is done.":"Tu pase ya cubre una reserva abierta. Podrá cubrir la siguiente cuando termine ese trabajo.","Your pass has no storms left this season.":"A tu pase no le quedan tormentas esta temporada.",
+"Your pass already covers this storm.":"Tu pase ya cubre esta tormenta.","Your pass is not active.":"Tu pase no está activo.","You can rate the job once it is done":"Puedes calificar el trabajo cuando termine",
+"This job is already closed":"Este trabajo ya está cerrado","Not authorized":"No autorizado","Request not found":"No se encontró la reserva","Invalid or expired session":"Sesión no válida o vencida",
+"Enter your first and last name":"Escribe tu nombre y apellido","Enter a 10 digit phone number":"Escribe un teléfono de 10 dígitos","Pick what went wrong":"Elige qué salió mal",
+"Problems can be reported up to 7 days after the job":"Los problemas se pueden reportar hasta 7 días después del trabajo","Photos for a problem can be added up to 7 days after the job":"Las fotos de un problema se pueden agregar hasta 7 días después del trabajo",
+"Could not save the photo. Try again.":"No se pudo guardar la foto. Intenta de nuevo.","Send a photo (JPG or PNG)":"Envía una foto (JPG o PNG)","That photo is too large":"Esa foto es demasiado grande","Up to 3 photos":"Hasta 3 fotos",
+"Could not send your report. Try again.":"No se pudo enviar tu reporte. Intenta de nuevo.","Could not save your rating":"No se pudo guardar tu calificación","Could not cancel the job":"No se pudo cancelar el trabajo",
+"Too many bookings at once. Try again in a few minutes.":"Demasiadas reservas a la vez. Intenta de nuevo en unos minutos.",
+// language
+"Language":"Idioma","English":"English","Español":"Español"
+};
+
+/* ---------- Spanish: translates what is on screen when the customer picks Español ---------- */
+(function(){
+const KEY='tazk-lang-v1';
+let lang='en';
+try{lang=localStorage.getItem(KEY)||((navigator.language||'').toLowerCase().startsWith('es')?'es':'en')}catch(e){}
+Object.assign(ES_DICT,{
+ "Book from #":"Reserva desde #","from #":"desde #","# job":"# trabajo","# jobs":"# trabajos","# total":"# en total","one team coordinating everything":"un solo equipo coordinando todo",
+ "Pay on site: you pay your operator # when the job is done.":"Pago en sitio: le pagas a tu operador # cuando termine el trabajo.",
+ "Thanks, your review helps us keep quality high. You can change it for # more min.":"Gracias, tu opinión nos ayuda a mantener la calidad. Puedes cambiarla por # min más.",
+ "About # min away":"A unos # min","# mi away":"a # mi","# inches forecast":"# pulgadas pronosticadas","# min ago":"hace # min","# h ago":"hace # h","# d ago":"hace # d","# min":"# min",
+ "Live location, updated just now. Times are estimates; snow and traffic can change them.":"Ubicación en vivo, actualizada hace un momento. Los tiempos son estimados; la nieve y el tráfico pueden cambiarlos.",
+ "Live location, updated # min ago. Times are estimates; snow and traffic can change them.":"Ubicación en vivo, actualizada hace # min. Los tiempos son estimados; la nieve y el tráfico pueden cambiarlos.",
+ "Live location, updated 1 min ago. Times are estimates; snow and traffic can change them.":"Ubicación en vivo, actualizada hace 1 min. Los tiempos son estimados; la nieve y el tráfico pueden cambiarlos.",
+ "# bedrooms":"# recámaras","# storms":"# tormentas","# visits":"# visitas","up to # storms":"hasta # tormentas","Storm # of #":"Tormenta # de #","# in":"# pulg.","about # in":"unas # pulg."
+});
+const RULES=[
+ [/^Message (.+)$/,'Escribir a $1'],[/^Hi, (.+)$/,'Hola, $1'],[/^Good morning, (.+)$/,'Buenos días, $1'],[/^Good afternoon, (.+)$/,'Buenas tardes, $1'],[/^Good evening, (.+)$/,'Buenas noches, $1'],
+ [/^Your (.+) is complete\. Rate your experience in Activity\.$/,'Tu $1 está listo. Califica tu experiencia en Actividad.'],
+ [/^(.+) is heading to you for (.+)\.$/,'$1 va hacia ti para $2.']
+];
+const NUM=/\$?\d[\d,]*(?:\.\d+)?%?/g;
+const FR=Object.keys(ES_DICT).filter(k=>k.indexOf(' ')>0&&k.length>=10&&k.indexOf('#')<0).sort((a,b)=>b.length-a.length);
+const cache=new Map();
+function one(t){
+ if(ES_DICT[t]!==undefined)return ES_DICT[t];
+ const nums=t.match(NUM);
+ if(nums){const k=t.replace(NUM,'#');if(ES_DICT[k]!==undefined){let i=0;return ES_DICT[k].replace(/#/g,()=>nums[i++]||'')}}
+ for(const r of RULES){if(r[0].test(t))return t.replace(r[0],r[1])}
+ return null}
+function tr(src){
+ if(cache.has(src))return cache.get(src);
+ const lead=src.match(/^\s*/)[0],tail=src.match(/\s*$/)[0],t=src.trim();
+ let out=one(t);
+ if(out===null&&t.indexOf(' · ')>0){const parts=t.split(' · ').map(p=>{const x=one(p);return x===null?p:x});out=parts.join(' · ')}
+ if(out===null||out===t){let s=t;for(const f of FR){if(s.length>f.length&&s.indexOf(f)>=0)s=s.split(f).join(ES_DICT[f])}out=s}
+ const res=lead+out+tail;
+ if(cache.size>4000)cache.clear();
+ cache.set(src,res);return res}
+const SKIP=/^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT|CODE)$/;
+function skip(el){for(let e=el;e&&e!==document.body;e=e.parentElement){if(SKIP.test(e.tagName)||e.id==='chatlist'||e.hasAttribute('data-notr')||(e.classList&&e.classList.contains('bub')&&e.classList.contains('me')))return true}return false}
+const ATTRS=['placeholder','aria-label','title','alt'];
+let busy=false;
+function walk(root){
+ if(lang!=='es'||!root)return;
+ busy=true;
+ try{
+  if(root.nodeType===3){if(/[A-Za-z]{2}/.test(root.nodeValue)&&!skip(root.parentElement)){const v=tr(root.nodeValue);if(v!==root.nodeValue)root.nodeValue=v}return}
+  if(root.nodeType!==1||skip(root))return;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;const list=[];
+  while(n=w.nextNode())list.push(n);
+  for(const x of list){if(/[A-Za-z]{2}/.test(x.nodeValue)&&!skip(x.parentElement)){const v=tr(x.nodeValue);if(v!==x.nodeValue)x.nodeValue=v}}
+  const els=[root,...root.querySelectorAll('[placeholder],[aria-label],[title],[alt]')];
+  for(const e of els){if(!e.getAttribute)continue;for(const a of ATTRS){const v=e.getAttribute(a);if(v&&/[A-Za-z]{2}/.test(v)){const t=tr(v);if(t!==v)e.setAttribute(a,t)}}}
+ }finally{busy=false}}
+const mo=new MutationObserver(ms=>{if(busy||lang!=='es')return;for(const m of ms){if(m.type==='characterData')walk(m.target);else m.addedNodes.forEach(walk)}});
+function start(){mo.observe(document.body,{childList:true,subtree:true,characterData:true});walk(document.body);document.documentElement.lang=lang}
+if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
+window.TZ_I18N={get lang(){return lang},set(v){lang=v==='es'?'es':'en';try{localStorage.setItem(KEY,lang)}catch(e){}document.documentElement.lang=lang;if(lang==='es')walk(document.body)},t:s=>lang==='es'?tr(s):s};
+})();
+</script>
+<script>
 (()=>{
 'use strict';
 // LIVE: real accounts (Supabase Auth) and real orders (TAZK API). Set LIVE=false to go back to the offline demo.
+const isEs=()=>!!(window.TZ_I18N&&TZ_I18N.lang==='es');
+function setLang(v){if(!window.TZ_I18N)return;TZ_I18N.set(v);render();if(LIVE&&SES)api0('/me',{method:'PATCH',body:{lang:TZ_I18N.lang}}).catch(()=>{})}
+const LOC=()=>window.TZ_I18N&&TZ_I18N.lang==='es'?'es-US':'en-US';
 const LIVE=true,API_URL='https://tazk-api.onrender.com',SB_URL='https://uxqaxsudsgfzvlduwjff.supabase.co',SB_KEY='sb_publishable_RsVkM32iXoHTmms5Q1T19w_QZbXYTbM';
 const KEY=LIVE?'tazk-live-v1':'tazk-mvp-v2',AKEY=LIVE?'tazk-live-acct-v1':'tazk-account-v1';
 let PAY_ON_SITE=true; // set to false to hide "Pay on site" once customers trust the app
@@ -363,7 +634,7 @@ const DEMO_TOOLS=!LIVE;       // shows "Demo: storm preview" in Account. Set to 
 const CITY={'Wheaton':{lat:41.866,lon:-88.107},'Glen Ellyn':{lat:41.878,lon:-88.067},'Naperville':{lat:41.786,lon:-88.147},'Carol Stream':{lat:41.913,lon:-88.135},'Glendale Heights':{lat:41.914,lon:-88.080}};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+const money=n=>'$'+Math.round(n).toLocaleString(LOC());
 const DAY=864e5;
 
 const IC={
@@ -599,7 +870,7 @@ function parseAI(text){
   return it});
  return {items,when,date,found};
 }
-const fmtDate=iso=>new Date(iso+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+const fmtDate=iso=>new Date(iso+'T12:00:00').toLocaleDateString(LOC(),{weekday:'short',month:'short',day:'numeric'});
 function nextStormText(d){
  const c=snowCtx(),it=(d.items.find(i=>i.svc==='snow')||{}),lv=lvlOk(it.lvl||'standard')?(it.lvl||'standard'):'standard';
  const how={standard:'We clear it after the snow stops.',active:'We start while it snows and finish after.',vip:'We come before, during and after.'}[lv];
@@ -1025,6 +1296,7 @@ function viewAccount(){
  const tg=(f,l,s)=>`<div class="row between" style="min-height:52px;gap:12px"><div style="min-width:0"><b>${l}</b>${s?`<div class="sm muted">${s}</div>`:''}</div><button class="switch" role="switch" aria-checked="${!!A[f]}" aria-label="${l}" data-a="tgl" data-f="${f}"></button></div>`;
  const place=A.city==='__other'?(A.otherCity||'Other area'):A.city;
  return `<h1>Account</h1>
+ <section class="card"><h3>Language</h3><div class="row" style="gap:8px" data-notr><button class="btn ${isEs()?'ghost':''} sm2" data-a="lang" data-v="en" aria-pressed="${!isEs()}" lang="en">English</button><button class="btn ${isEs()?'':'ghost'} sm2" data-a="lang" data-v="es" aria-pressed="${isEs()}" lang="es">Español</button></div></section>
  <section class="card"><div class="row" style="gap:14px">${avatarHtml('lg')}<div style="min-width:0"><div class="b" style="font-size:20px;overflow-wrap:anywhere">${esc(A.name||'Your name')}</div><div class="sm muted">${esc(place)}, IL</div></div></div>
   <input id="pf" type="file" accept="image/*" hidden>
   <div class="row wrap"><label class="btn ghost sm2" for="pf" style="cursor:pointer">${ic('camera',18)} ${A.photo?'Change photo':'Add photo'}</label>${A.photo?`<button class="btn ghost sm2" data-a="rmphoto">Remove photo</button>`:''}</div>
@@ -1192,6 +1464,81 @@ function mapSvg(j){
   <circle cx="${x}" cy="${y}" r="13" fill="var(--lime)" stroke="var(--ink)" stroke-width="3"/></svg>`;
 }
 
+/* ---------- Live tracking, photos of the work, problem reports (live) ---------- */
+const TRK={},PHO={};
+const agoS=s=>s<45?'just now':s<90?'1 min ago':Math.round(s/60)+' min ago';
+function trackHead(j){const t=TRK[j.id];
+ if(t&&t.crew&&t.eta_min!=null)return t.eta_min===0?'<b>Arriving now</b>':`<b>About ${t.eta_min} min away</b>`;
+ return '<b>On the way</b>'}
+function trackBody(j){const t=TRK[j.id];
+ if(t&&t.crew){
+  const age=t.crew.age_s+Math.round((Date.now()-t.got)/1000);
+  return `${t.dest?`<div class="lmap-slot" data-j="${j.id}" role="img" aria-label="Map with your operator and your address"></div>`:''}
+  <div class="sm muted">${t.miles!=null?t.miles+' mi away · ':''}Live location, updated ${agoS(age)}. Times are estimates; snow and traffic can change them.</div>`}
+ if(t&&t.stale)return `<div class="sm muted">The last location from your operator was ${agoS(t.last_seen_s||600)}. They are still on the way; we will alert you when they arrive.</div>`;
+ const since=t&&t.since?Date.parse(t.since):j.t;
+ return `<div class="sm muted">On the way since ${new Date(since).toLocaleTimeString(LOC(),{hour:'numeric',minute:'2-digit'})}. The live map shows up when your operator's location comes in.</div>`}
+let TPOLL=0;
+async function trackPoll(){
+ if(!LIVE||!SES||ui.screen!=='track'||document.hidden)return;
+ const js=S.jobs.filter(j=>j.order===ui.order&&j.status==='enroute');
+ for(const j of js){try{const t=await api0('/requests/'+j.id+'/track');t.got=Date.now();TRK[j.id]=t}catch(e){}}
+ if(js.length&&!typing())render()}
+setInterval(trackPoll,15000);
+let LF=null;
+function leaflet(){
+ if(LF)return LF;
+ LF=new Promise((ok,no)=>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(l);
+  const sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';sc.onload=()=>ok(window.L);sc.onerror=()=>{LF=null;no(new Error('map'))};document.head.appendChild(sc)});
+ return LF}
+const MAPV={node:null,map:null,crew:null,dest:null,job:null};
+function placeMap(){
+ const slot=document.querySelector('.lmap-slot');if(!slot)return;
+ const t=TRK[slot.dataset.j];if(!t||!t.crew||!t.dest)return;
+ if(!MAPV.node){MAPV.node=document.createElement('div')}
+ slot.appendChild(MAPV.node);   // the same map moves into each new render, so it never reloads
+ leaflet().then(L=>{
+  if(!MAPV.map){MAPV.map=L.map(MAPV.node,{zoomControl:false,attributionControl:true,dragging:true,scrollWheelZoom:false});
+   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(MAPV.map);MAPV.map.attributionControl.setPrefix('Leaflet')}
+  const c=[t.crew.lat,t.crew.lng],d=[t.dest.lat,t.dest.lng];
+  if(!MAPV.dest)MAPV.dest=L.circleMarker(d,{radius:9,color:'#0B0B0B',weight:3,fillColor:'#FFFFFF',fillOpacity:1}).addTo(MAPV.map);else MAPV.dest.setLatLng(d);
+  if(!MAPV.crew)MAPV.crew=L.circleMarker(c,{radius:11,color:'#0B0B0B',weight:3,fillColor:'#C6F432',fillOpacity:1}).addTo(MAPV.map);else MAPV.crew.setLatLng(c);
+  MAPV.map.invalidateSize();
+  if(MAPV.job!==slot.dataset.j||!MAPV.map.getBounds().contains(c)){MAPV.map.fitBounds([c,d],{padding:[36,36],maxZoom:16});MAPV.job=slot.dataset.j}
+ }).catch(()=>{slot.outerHTML='<div class="sm muted">The map could not load. Your operator is on the way.</div>'})}
+async function loadPhotos(id){
+ if(PHO[id])return;PHO[id]={busy:true,rows:[]};
+ try{PHO[id]={rows:await api0('/requests/'+id+'/photos'),at:Date.now()};render()}catch(e){PHO[id]={rows:[],at:Date.now()}}}
+const REASONS=[['quality','Quality of the work'],['late','It was late'],['no_show','Nobody came'],['damage','Something was damaged'],['other','Something else']];
+const ISSUE_DAYS=7;
+const canReport=j=>j.doneAt&&Date.now()-j.doneAt<ISSUE_DAYS*864e5;
+function doneExtras(j){
+ const P=PHO[j.id];if(!P)setTimeout(()=>loadPhotos(j.id),0);
+ const work=(P&&P.rows||[]).filter(x=>x.kind==='done'&&x.url),mine=(P&&P.rows||[]).filter(x=>x.kind==='issue'&&x.url);
+ const th=rows=>`<div class="thumbs">${rows.map((x,i)=>`<a href="${esc(x.url)}" target="_blank" rel="noopener" aria-label="Open photo ${i+1}"><img src="${esc(x.url)}" alt="" loading="lazy"></a>`).join('')}</div>`;
+ let out=work.length?`<div class="col" style="gap:8px"><div class="lab">Photos of the finished work</div>${th(work)}</div>`:'';
+ if(j.issue){const r=(REASONS.find(x=>x[0]===j.issue.reason)||[0,'A problem'])[1];
+  return out+`<div class="issue"><b>${j.issue.status==='resolved'?'Your report was resolved':'We got your report'}</b><div class="sm muted">${esc(r)}${j.issue.note?': '+esc(j.issue.note):''}</div>${mine.length?th(mine):''}
+   ${j.issue.status==='resolved'?'':'<div class="sm muted">TAZK will contact you within 24 hours to make it right.</div>'}</div>`}
+ if(!canReport(j))return out;
+ const f=ui.issue&&ui.issue.id===j.id?ui.issue:null;
+ if(!f)return out+`<button class="linkb" data-a="issueopen" data-j="${j.id}">Report a problem</button>`;
+ const photo=f.reason==='quality'||f.reason==='damage';
+ return out+`<div class="issue"><b>${j.rating&&j.rating<3?'Sorry it was not good. What went wrong?':'What went wrong?'}</b>
+  <div class="chips" role="radiogroup" aria-label="What went wrong">${REASONS.map(r=>`<button class="chip ${f.reason===r[0]?'on':''}" role="radio" aria-checked="${f.reason===r[0]}" data-a="issuer" data-v="${r[0]}">${r[1]}</button>`).join('')}</div>
+  <label class="lab" for="issnote">Tell us more (optional)</label><textarea id="issnote" maxlength="1000" placeholder="For example: ice was left on the steps">${esc(f.note||'')}</textarea>
+  ${photo?`<div class="sm muted">Add a photo if you can (optional). It helps us fix it faster.</div>
+   ${f.files.length?`<div class="thumbs">${f.files.map(x=>`<span><img src="${x.url}" alt=""></span>`).join('')}</div>`:''}
+   ${f.files.length<3?`<label class="btn ghost" for="issph" style="display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer">${ic('camera',18)} Add a photo</label><input id="issph" type="file" accept="image/*" hidden>`:''}`:''}
+  ${f.err?`<div class="sm" style="color:var(--bad,#C62828)">${esc(f.err)}</div>`:''}
+  <div class="row" style="gap:8px"><button class="btn ghost" data-a="issueno">Not now</button><button class="btn" data-a="issuego" ${f.reason&&!f.busy?'':'disabled'}>${f.busy?'Sending...':'Send report'}</button></div></div>`}
+async function shrinkPhoto(f){
+ const url=URL.createObjectURL(f),img=new Image();
+ await new Promise((ok,no)=>{img.onload=ok;img.onerror=()=>no(new Error('That file is not a photo'));img.src=url});
+ const k=Math.min(1,1600/Math.max(img.naturalWidth||1,img.naturalHeight||1)),c=document.createElement('canvas');
+ c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+ return {url,data:c.toDataURL('image/jpeg',0.8)}}
+
 const RATE_EDIT_MS=5*60e3;
 const rateLocked=j=>LIVE&&j.rating>0&&j.ratedAt>0&&Date.now()-j.ratedAt>RATE_EDIT_MS;
 const rateLeft=j=>Math.max(1,Math.ceil((RATE_EDIT_MS-(Date.now()-j.ratedAt))/60e3));
@@ -1212,8 +1559,9 @@ function jobCard(j){
  return `<section class="card">
   <div class="row between"><div class="row"><span class="ico">${ic(s.icon)}</span><div><b>${s.name}</b><div class="sm muted">${esc(j.sizeLabel)}${j.extras?' · '+esc(j.extras):''}</div></div></div><b class="num">${money(j.price)}</b></div>
   <div class="row between wrap"><span class="pill ${j.status==='done'?'ok':''}">${live||j.status==='dispatching'||j.status==='offered'?'<span class="dotlive"></span>':''}${STATUS[j.status]}</span>
-   ${j.status==='enroute'?(LIVE?'<b>On the way</b>':`<b>Arriving in about ${eta} min</b>`):`<span class="sm muted">${esc(j.whenText)} · ${esc(j.zone)}</span>`}</div>
+   ${j.status==='enroute'?(LIVE?trackHead(j):`<b>Arriving in about ${eta} min</b>`):`<span class="sm muted">${esc(j.whenText)} · ${esc(j.zone)}</span>`}</div>
   ${live&&!LIVE?mapSvg(j):''}
+  ${LIVE&&j.status==='enroute'?trackBody(j):''}
   ${p&&p.live?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><div class="row" style="gap:6px"><b>${esc(p.name)}</b>${p.verified?VCHK:''}</div><div class="sm muted">Your TAZK operator</div></div></div>`:''}
   ${p&&!p.live&&j.status!=='dispatching'&&j.status!=='offered'?`<div class="row"><span class="avatar">${initials(p.name)}</span><div style="min-width:0"><b>${esc(p.name)}</b><div class="sm muted">${p.rating.toFixed(1)} rating · ${p.type==='staff'?'TAZK crew':'Partner pro'}</div></div></div>`:''}
   ${LIVE&&p&&p.live&&['offered','enroute','working'].includes(j.status)?`<button class="btn ${chatUnread(j,'crew')?'lime':'ghost'}" data-a="jchat" data-j="${j.id}">Message ${opFirst(p)?esc(opFirst(p)):'your operator'}${chatUnread(j,'crew')?'<span class="cdot"></span>':''}</button>`:''}
@@ -1226,6 +1574,7 @@ function jobCard(j){
   ${j.status==='done'?`<div class="col" style="gap:8px"><div class="lab">${j.rating?'Your rating':'Rate this job'}</div>
    <div class="stars">${[1,2,3,4,5].map(n=>`<button class="${j.rating>=n?'on':''}" ${rateLocked(j)?'disabled':''} data-a="rate" data-j="${j.id}" data-n="${n}" aria-label="${n} star${n>1?'s':''}">${ic('star',22)}</button>`).join('')}</div>
    ${j.rating?'<div class="sm muted">Thanks, your review helps us keep quality high.'+(LIVE&&j.ratedAt&&!rateLocked(j)?' You can change it for '+rateLeft(j)+' more min.':'')+'</div>':''}</div>`:''}
+  ${LIVE&&j.status==='done'?doneExtras(j):''}
  </section>`;
 }
 
@@ -1236,7 +1585,7 @@ function markSeen(id,ts){CHATSEEN[id]=ts;try{localStorage.setItem(CHATSEEN_KEY,J
 const chatUnread=(j,peer)=>!!(j.lastMsg&&j.lastMsg.from===peer&&Date.parse(j.lastMsg.at)>(CHATSEEN[j.id]||0));
 function chatHtml(c){
  if(!c.msgs.length)return '<div class="muted sm" style="text-align:center;padding:24px 8px">No messages yet. Say hi'+(c.who?' to '+esc(c.who):'')+', or share a gate code or parking tip.</div>';
- return c.msgs.map(m=>`<div class="bub ${m.mine?'me':''}"><div>${esc(m.body)}</div><div class="sm">${new Date(m.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
+ return c.msgs.map(m=>`<div class="bub ${m.mine?'me':''}"><div>${esc(m.body)}</div><div class="sm">${new Date(m.at).toLocaleTimeString(LOC(),{hour:'numeric',minute:'2-digit'})}</div></div>`).join('')}
 function viewJobChat(name,sub){
  const c=ui.chat;
  return `<div class="row"><button class="x" data-a="jchatback" aria-label="Back">${ic('back',20)}</button><div style="min-width:0"><h2 style="margin:0">${esc(name)}</h2><div class="sm muted">${esc(sub)}</div></div></div>
@@ -1298,7 +1647,7 @@ function viewActivity(){
   const done=o.every(closed),cx=o.every(j=>j.status==='cancelled');
   return `<button class="card" style="border:0;text-align:left" data-a="track" data-o="${o[0].order}">
    <div class="row between"><b>${o.map(j=>SVC[j.svc].short).join(' + ')}</b><b class="num">${money(o.reduce((a,j)=>a+j.price,0))}</b></div>
-   <div class="row between"><span class="pill ${done?'ok':''}">${cx?'Cancelled':done?'Completed':'In progress'}</span><span class="sm muted">${new Date(o[0].created).toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></div></button>`}).join('')
+   <div class="row between"><span class="pill ${done?'ok':''}">${cx?'Cancelled':done?'Completed':'In progress'}</span><span class="sm muted">${new Date(o[0].created).toLocaleDateString(LOC(),{month:'short',day:'numeric'})}</span></div></button>`}).join('')
   :`<div class="card"><b>No jobs yet</b><div class="sm muted">Book your first service and it will show up here with live tracking.</div><button class="btn" data-a="home">Browse services</button></div>`}`;
 }
 
@@ -1335,6 +1684,7 @@ function render(){
  $('#app').innerHTML=`
  <header class="top"><div class="top-in"><div class="brand">TAZK<b class="bang">!</b></div>
   <div class="row" style="gap:2px">
+  <button class="langb" data-a="lang" data-v="${isEs()?'en':'es'}" data-notr aria-label="${isEs()?'View in English':'Ver en español'}" lang="${isEs()?'en':'es'}">${isEs()?'EN':'ES'}</button>
   <button class="hb" data-a="alerts" aria-label="Alerts${unreadCount()?', '+unreadCount()+' new':''}">${ic('bell',22)}${unreadCount()?`<span class="badge">${unreadCount()}</span>`:''}</button>
   <button class="hb" data-a="chat" aria-label="Support chat">${ic('chat',22)}</button>
   <button class="hb" data-a="tab" data-t="account" aria-label="Account">${avatarHtml('sm')}</button></div></div></header>
@@ -1396,7 +1746,7 @@ function mapJob(r){
  const whenT=svc==='snow'?'Next storm':wm==='asap'?'ASAP':wm==='today'?'Today':wm==='date'&&r.requested_at?fmtDate(String(r.requested_at).slice(0,10)):'Tomorrow';
  return {id:r.id,order:o.batch||r.id,svc,sizeLabel,extras,price:+r.price||0,zone:r.zone||r.city||'',address:r.address||'',whenText:whenT,
   status:SRV_STATUS[r.status]||'dispatching',srv:r.status,rating:+r.rating||0,ratedAt:r.rated_at?Date.parse(r.rated_at):0,t:Date.parse(r.updated_at||r.created_at)||Date.now(),provider:null,operator:r.operator||null,lastMsg:r.last_msg||null,created:Date.parse(r.created_at)||Date.now(),
-  doneAt:r.completed_at?Date.parse(r.completed_at):undefined,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
+  doneAt:r.completed_at?Date.parse(r.completed_at):undefined,issue:r.issue||null,mine:true,photos:(r.photos||[]).length,notes:r.notes||'',pay:r.pay_method,declined:[],why:'',
   storm:svc==='snow'&&st?{mult:st.active?st.mult:1,tier:st.active?st.tier:'No snow forecast',phase:st.phase,inches:st.inches,lvl:r.level||'standard'}:null}
 }
 let JOBS_BUSY=false;
@@ -1408,6 +1758,7 @@ async function refreshJobs(initial){
   S.jobs=rows.map(mapJob).filter(Boolean).map(j=>{j.rating=j.rating||(j.ratedAt?0:rt[j.id])||0;j.noted=prev[j.id]?prev[j.id].noted:(initial?j.status:undefined);return j});
   const after=S.jobs.map(j=>j.id+j.status+j.price).join('|');
   save();if(before!==after&&!typing())render();
+  if(before!==after&&ui.screen==='track')trackPoll();
  }catch(e){if(e.code===401||e.code===403)forceOut(e.message)}
  finally{JOBS_BUSY=false}
 }
@@ -1416,6 +1767,7 @@ async function bootLive(){
  try{
   const [me,svc,cfg]=await Promise.all([api('/me'),api('/services'),api('/config')]);
   if(me.role!=='customer'){forceOut('This account is for the TAZK '+(me.role==='crew'?'Crew':'Admin')+' app. Use a customer account here.');return}
+  if(window.TZ_I18N){if(me.lang==='es'||me.lang==='en'){if(me.lang!==TZ_I18N.lang)TZ_I18N.set(me.lang)}else if(TZ_I18N.lang==='es')api0('/me',{method:'PATCH',body:{lang:'es'}}).catch(()=>{})}
   A.name=okName(me.full_name)?me.full_name:(okName(A.name)?A.name:'');if(me.phone&&okPhone(me.phone))A.phone=fmtPhone(me.phone);
   A.signedIn=true;saveA();
   applyConfig(cfg,svc);
@@ -1657,11 +2009,21 @@ lback:()=>{stopHandoffPoll();ui.au=newAu();ui.loginNext=null;ui.screen=ui.loginF
  delno:()=>{ui.delAsk=false;render()},
  delyes:()=>{if(LIVE){SES=null;saveSes()}try{localStorage.removeItem(KEY);localStorage.removeItem(AKEY)}catch(e){}
   S=seed();A=newAcct();ui.au=newAu();N={items:[],keys:{}};CH=[];try{localStorage.removeItem('tazk-notes-v1');localStorage.removeItem('tazk-chat-v1')}catch(e){}applyTheme();ui.draft=newDraft();ui.delAsk=false;ui.order=null;ui.tab='home';ui.screen='home';save();saveA();render();window.scrollTo(0,0);toast(LIVE?'Signed out and local data cleared. To delete your TAZK account, contact us.':'Your account data was deleted')},
- track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0)},
+ track:a=>{ui.order=a.o;ui.screen='track';render();window.scrollTo(0,0);trackPoll()},
  rate:a=>{const j=S.jobs.find(x=>x.id===a.j);if(!j)return;if(rateLocked(j)){toast('Your rating is final. Thank you for it.');return}const prev=j.rating;j.rating=+a.n;if(!j.ratedAt)j.ratedAt=Date.now();
   if(LIVE){const r=rtLoad();r[j.id]=j.rating;try{localStorage.setItem(RTKEY,JSON.stringify(r))}catch(e){}
-   api('/requests/'+j.id+'/rating',{method:'POST',body:{rating:j.rating}}).then(r=>{if(r&&r.rated_at)j.ratedAt=Date.parse(r.rated_at)||j.ratedAt}).catch(e=>{j.rating=prev;render();toast(e.message)})}
+   api('/requests/'+j.id+'/rating',{method:'POST',body:{rating:j.rating}}).then(r=>{if(r&&r.rated_at)j.ratedAt=Date.parse(r.rated_at)||j.ratedAt}).catch(e=>{j.rating=prev;render();toast(e.message)});
+   if(j.rating<3&&!j.issue&&canReport(j)&&!(ui.issue&&ui.issue.id===j.id))ui.issue={id:j.id,reason:'',note:'',files:[],err:''}}
   save();render()},
+ lang:a=>setLang(a.v),
+ issueopen:a=>{ui.issue={id:a.j,reason:'',note:'',files:[],err:''};render()},
+ issueno:()=>{ui.issue=null;render()},
+ issuer:a=>{if(!ui.issue)return;ui.issue.reason=a.v;ui.issue.err='';render()},
+ issuego:async()=>{const f=ui.issue;if(!f||!f.reason||f.busy)return;f.busy=true;f.err='';render();
+  try{const r=await api('/requests/'+f.id+'/issue',{method:'POST',body:{reason:f.reason,note:(f.note||'').trim()||undefined}});
+   for(const x of f.files)await api('/requests/'+f.id+'/photos',{method:'POST',body:{kind:'issue',data:x.data}});
+   const j=S.jobs.find(y=>y.id===f.id);if(j)j.issue=r;delete PHO[f.id];ui.issue=null;save();render();toast('Report sent. TAZK will contact you within 24 hours.')}
+  catch(e){f.busy=false;f.err=e.message;render()}},
  cxl:a=>{ui.cancelAsk=a.j;render()},
  cxlno:()=>{ui.cancelAsk=null;render()},
  cxlyes:async a=>{ui.cancelAsk=null;const j=S.jobs.find(x=>x.id===a.j);if(!j||j.busy)return;j.busy=true;render();
@@ -1678,11 +2040,12 @@ document.addEventListener('submit',e=>{const f=e.target;if(!f.dataset)return;
  if(f.dataset.form==='chat'){e.preventDefault();const i=$('#chin');if(i){const v=i.value;i.value='';sendChat(v,true)}}
  else if(f.dataset.form==='auth'){e.preventDefault();const h=H[f.dataset.act];if(h)h({})}});
 function fitChat(){const p=document.querySelector('.chatpage');if(!p)return;const nav=document.querySelector('.bar');const vh=window.visualViewport?window.visualViewport.height:innerHeight;const top=p.getBoundingClientRect().top+(window.scrollY||0);p.style.height=Math.max(260,Math.round(vh-top-(nav&&nav.offsetHeight?nav.offsetHeight:0)-10))+'px';const l=document.getElementById('chatlist')||document.getElementById('helplist');if(l)l.scrollTop=l.scrollHeight}
-{const _r=render;render=function(){_r.apply(this,arguments);requestAnimationFrame(fitChat)}}
+{const _r=render;render=function(){_r.apply(this,arguments);requestAnimationFrame(fitChat);try{placeMap()}catch(e){}}}
 window.addEventListener('resize',fitChat);if(window.visualViewport)window.visualViewport.addEventListener('resize',fitChat);
 document.addEventListener('click',e=>{const a=e.target.closest('[data-a]');if(!a||!H[a.dataset.a])return;a.classList.add('tap');setTimeout(()=>a.classList.remove('tap'),160);const r=H[a.dataset.a](a.dataset);if(r&&typeof r.then==='function'&&a.isConnected&&!a.classList.contains('chip')){a.classList.add('wait');const done=()=>a.classList.remove('wait');r.then(done,done)}});
 document.addEventListener('input',e=>{
  const t=e.target;
+ if(t.id==='issnote'&&ui.issue){ui.issue.note=t.value;return}
  if(t.dataset.i==='aiText')ui.aiText=t.value;
  else if(t.dataset.i==='address'){ui.draft.address=t.value;clearBad(ui.draft,t)}
  else if(t.dataset.i==='notes')ui.draft.notes=t.value;
@@ -1709,6 +2072,7 @@ document.addEventListener('change',e=>{
  else if(t.dataset.i==='aaddress'){const r=detectCity(t.value);if(r&&(r.zone!==A.city||r.other!==(A.otherCity||''))){A.city=r.zone;A.otherCity=r.other;saveA();render();loadForecast()}}
  else if(c==='date'){ui.draft.date=t.value;render()}
  else if(t.id==='pf'&&t.files[0]){resizePhoto(t.files[0],u=>{if(u){A.photo=u;saveA();render()}else toast('That photo could not be read')})}
+ else if(t.id==='issph'&&ui.issue&&t.files[0]){const f=ui.issue;shrinkPhoto(t.files[0]).then(x=>{if(f.files.length<3)f.files.push(x);render()}).catch(er=>toast(er.message))}
  else if(t.id==='ph'){
   [...t.files].slice(0,6).forEach(f=>{ui.draft.photos.push(URL.createObjectURL(f))});render();
  }
@@ -1727,7 +2091,7 @@ setInterval(()=>{
  S.jobs.forEach(j=>{if(noteJob(j))ch=true});
  if(ch)save();
  const live=S.jobs.some(j=>j.status==='enroute');
- const watching=ui.screen==='track'&&live;
+ const watching=ui.screen==='track'&&live&&!LIVE;
  if((ch||watching)&&!typing())render();
 },1000);
 
