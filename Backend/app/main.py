@@ -142,6 +142,10 @@ class ServicePatch(BaseModel):
     base_price: Optional[float] = Field(default=None, ge=0, le=100000)
 
 
+class RatingBody(BaseModel):
+    rating: int = Field(ge=1, le=5)
+
+
 class VerifyBody(BaseModel):
     verified: bool
 
@@ -889,18 +893,73 @@ def claim_request(request_id: str, user=Depends(get_user)):
         fail("CLAIM_REQUEST_ERROR", e, "Could not claim service request")
 
 
+@app.post("/requests/{request_id}/release")
+def release_request(request_id: str, user=Depends(get_user)):
+    """The operator can't make it (or dispatch takes it back): the job returns to the open list."""
+    require_role(user, ["crew", "admin"])
+    try:
+        res = db.rpc("release_service_request", {"p_request_id": request_id,
+                                                 "p_crew_user_id": user["id"] if user["role"] == "crew" else None}).execute().data
+    except Exception as e:
+        fail("RELEASE_ERROR", e, "Could not hand the job back")
+    if not isinstance(res, dict) or not res.get("released"):
+        reason = res.get("reason") if isinstance(res, dict) else None
+        msg = {"not_found": "Request not found", "not_yours": "Request not assigned to you",
+               "not_releasable": "This job can no longer be handed back"}.get(reason, "Could not hand the job back")
+        raise HTTPException(status_code=404 if reason in ("not_found", "not_yours") else 409, detail=msg)
+    if user["role"] == "crew":
+        who = short_name(name_for(user["id"], user.get("full_name")))
+        push("Job handed back", f"{who} can't make it. The job needs a new operator.", role="admin", tag="release-" + request_id)
+    elif res.get("crew_user_id"):
+        push("Job moved", "Dispatch took back one of your jobs. Do not go to that address.", user_ids=[res["crew_user_id"]], tag="moved-" + request_id)
+    push_customer(request_id, "New operator coming", "Your operator changed. We are matching you with another one.")
+    return {"status": "released", "request_id": request_id}
+
+
+@app.post("/requests/{request_id}/rating")
+def rate_request(request_id: str, body: RatingBody, user=Depends(get_user)):
+    """The customer rates a finished job. Low ratings alert the admins."""
+    require_role(user, ["customer"])
+    r = db.table("service_requests").select("id,customer_id,status").eq("id", request_id).limit(1).execute().data
+    if not r or r[0]["customer_id"] != user["id"]:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if r[0]["status"] != "completed":
+        raise HTTPException(status_code=409, detail="You can rate the job once it is done")
+    try:
+        db.table("service_requests").update({"rating": body.rating, "rated_at": datetime.now(pr.CHI).isoformat()}).eq("id", request_id).execute()
+    except Exception as e:
+        fail("RATING_ERROR", e, "Could not save your rating")
+    if body.rating <= 3:
+        push("Low rating", f"A customer rated a job {body.rating} of 5. Check it in Dispatch.", role="admin", tag="rating-" + request_id)
+    return {"status": "ok", "rating": body.rating}
+
+
 @app.post("/requests/{request_id}/assign")
 def assign_request(request_id: str, body: AssignmentCreate, user=Depends(get_user)):
     require_role(user, ["admin"])
     crew = db.table("profiles").select("id,role,full_name").eq("id", body.crew_user_id).limit(1).execute().data
     if not crew or crew[0]["role"] != "crew":
         raise HTTPException(status_code=400, detail="User is not an active Crew member")
+    prev_crew = None
+    cur = db.table("service_requests").select("status").eq("id", request_id).limit(1).execute().data
+    if not cur:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if cur[0]["status"] in ("assigned", "en_route"):   # reassign: take it back from the current operator first
+        try:
+            rel = db.rpc("release_service_request", {"p_request_id": request_id, "p_crew_user_id": None}).execute().data
+        except Exception as e:
+            fail("REASSIGN_ERROR", e, "Could not take the job back from the current operator", 409)
+        if not isinstance(rel, dict) or not rel.get("released"):
+            raise HTTPException(status_code=409, detail="This job can no longer be reassigned")
+        prev_crew = rel.get("crew_user_id")
     try:
         data = db.rpc("assign_service_request", {"p_request_id": request_id, "p_crew_user_id": body.crew_user_id}).execute().data
     except Exception as e:
         fail("ASSIGN_ERROR", e, "Request already assigned or assignment failed", 409)
     if isinstance(data, dict) and not data.get("assigned"):
         raise HTTPException(status_code=409, detail="Request cannot be assigned")
+    if prev_crew and prev_crew != body.crew_user_id:
+        push("Job moved", "Dispatch gave one of your jobs to another operator. Do not go to that address.", user_ids=[prev_crew], tag="moved-" + request_id)
     push_customer(request_id, "Your operator is assigned", short_name(crew[0].get("full_name")) + " will take care of your service.")
     push("New job assigned to you", "Open TAZK Crew to see the details.", user_ids=[body.crew_user_id], tag="assigned-" + request_id)
     return {"status": "assigned", "request_id": request_id}
@@ -929,7 +988,21 @@ def update_request_status(request_id: str, body: StatusUpdate, user=Depends(get_
             raise HTTPException(status_code=403, detail="Not authorized")
     else:
         raise HTTPException(status_code=403, detail="Not authorized")
-    result = db.table("service_requests").update({"status": body.status}).eq("id", request_id).execute()
+    if body.status == "cancelled":
+        try:
+            res = db.rpc("cancel_service_request", {"p_request_id": request_id}).execute().data
+        except Exception as e:
+            fail("CANCEL_ERROR", e, "Could not cancel the job")
+        if not isinstance(res, dict) or not res.get("cancelled"):
+            raise HTTPException(status_code=409, detail="This job is already closed")
+        crew_id = res.get("crew_user_id")
+        if crew_id and crew_id != user["id"]:
+            push("Job cancelled", "A job you had was cancelled. Do not go to that address.", user_ids=[crew_id], tag="cancel-" + request_id)
+        if user["role"] == "customer":
+            push("Job cancelled by the customer", "A customer cancelled their booking.", role="admin", tag="cancel-admin-" + request_id)
+        result = db.table("service_requests").select("*").eq("id", request_id).limit(1).execute()
+    else:
+        result = db.table("service_requests").update({"status": body.status}).eq("id", request_id).execute()
     if not result.data:
         raise HTTPException(status_code=404, detail="Request not found")
     msg = {"en_route": ("Your operator is on the way", "Get ready, they are heading to you."), "in_progress": ("Work started", "Your service is in progress."),
@@ -1173,6 +1246,7 @@ def admin_dashboard(user=Depends(get_user)):
     today = datetime.now(pr.CHI).date()
     rev = {(today - timedelta(days=i)).isoformat(): 0.0 for i in range(6, -1, -1)}
     done_by = {}
+    rated = {}   # crew id -> [sum, count]
     jobs = []
     for r in reqs:
         sv = slug_of.get(r["service_id"]) or {}
@@ -1183,6 +1257,10 @@ def admin_dashboard(user=Depends(get_user)):
                 rev[d] += float(r["price"] or 0)
             if crew_id:
                 done_by[crew_id] = done_by.get(crew_id, 0) + 1
+                if r.get("rating"):
+                    s = rated.setdefault(crew_id, [0, 0])
+                    s[0] += r["rating"]
+                    s[1] += 1
         o = r.get("options") or {}
         jobs.append({
             "id": r["id"], "status": r["status"], "svc": sv.get("slug"), "svc_name": sv.get("name") or sv.get("title") or sv.get("slug"),
@@ -1190,11 +1268,14 @@ def admin_dashboard(user=Depends(get_user)):
             "zone": r.get("zone") or r.get("city") or "", "address": r.get("address") or "", "price": float(r["price"] or 0),
             "level": r.get("level"), "when_mode": r.get("when_mode"), "pay_method": r.get("pay_method"), "pass_id": r.get("pass_id"),
             "crew_id": crew_id, "created_at": r.get("created_at"), "completed_at": r.get("completed_at"),
+            "rating": r.get("rating"),
         })
     crew = [{"id": p["id"], "name": p.get("full_name") or "Crew", "phone": p.get("phone"),
              "online": bool(status.get(p["id"], {}).get("online")), "zone": status.get(p["id"], {}).get("zone"),
              "cash_owed": float(status.get(p["id"], {}).get("cash_owed") or 0), "jobs_done": done_by.get(p["id"], 0),
-             "verified": bool(p.get("verified"))}
+             "verified": bool(p.get("verified")),
+             "rating_avg": round(rated[p["id"]][0] / rated[p["id"]][1], 1) if p["id"] in rated else None,
+             "ratings": rated.get(p["id"], [0, 0])[1]}
             for p in people.values() if p.get("role") == "crew"]
     passes_out = [{**x, "customer": (people.get(x["customer_id"]) or {}).get("full_name") or "Customer"} for x in passes]
     customers = [{"id": p["id"], "name": p.get("full_name") or "Customer", "phone": p.get("phone")}
