@@ -1129,8 +1129,11 @@ function checkDraft(d){
  if(needInfo()){if(!okName(d.qname))return ['name','Add your first and last name.'];if(!okPhone(d.qphone))return ['phone','Add a 10 digit mobile number.']}
  if(!d.address.trim())return ['address','Add the street address so the operator can find you.'];
  if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&!d.date)return ['date','Pick a date for the visit.'];
+ if(d.items.some(i=>i.svc!=='snow')&&d.when==='date'&&(d.date<dayISO(1)||d.date>dayISO(90)))return ['date','Pick a day from tomorrow up to 90 days ahead. For today, choose Today.'];
  return null}
 function clearBad(d,el){if(d.bad){d.bad='';d.err='';if(el)el.classList.remove('bad');document.querySelectorAll('.fe').forEach(n=>n.remove())}}
+// local calendar day N days from today, YYYY-MM-DD (the date picker starts tomorrow: same day is "Today, +10%")
+const dayISO=n=>{const x=new Date();x.setDate(x.getDate()+n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
 function viewQuote(){
  const d=ui.draft,q=quote(d),out=d.zone==='__other';
  return `
@@ -1155,7 +1158,7 @@ function viewQuote(){
   <div class="lab">When and details</div>
   ${d.items.some(i=>i.svc==='snow')?`<div class="row" style="gap:12px;align-items:flex-start;margin:6px 0"><span class="ico">${ic('snow')}</span><div><b>Snow removal: your next storm</b><div class="sm muted">${esc(nextStormText(d))}</div></div></div>`:''}
   ${d.items.some(i=>i.svc!=='snow')?`${d.items.some(i=>i.svc==='snow')?'<div class="lab" style="margin-top:6px">Other services</div>':''}<div class="chips">${[['asap','ASAP, +25%'],['today','Today, +10%'],['tomorrow','Tomorrow'],['date','Pick a day']].map(w=>`<button class="chip ${d.when===w[0]?'on':''}" aria-pressed="${d.when===w[0]}" data-a="when" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
-  ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" class="${d.bad==='date'?'bad':''}" value="${esc(d.date)}">${fe(d,'date')}`:''}`:''}
+  ${d.when==='date'?`<label class="sr" for="date">Date</label><input type="date" id="date" data-c="date" min="${dayISO(1)}" max="${dayISO(90)}" class="${d.bad==='date'?'bad':''}" value="${esc(d.date)}">${fe(d,'date')}`:''}`:''}
   <div class="lab" style="margin-top:6px">Pets at the property? <span style="text-transform:none;letter-spacing:0;font-weight:500">(optional)</span></div>
   <div class="chips" id="petsg" role="group" aria-label="Pets at the property">${[['none','No pets'],['dog','Dog'],['cat','Cat'],['both','Dog and cat'],['other','Other']].map(w=>`<button class="chip ${d.pets===w[0]?'on':''}" aria-pressed="${d.pets===w[0]}" data-a="pets" data-v="${w[0]}">${w[1]}</button>`).join('')}</div>
   <label class="sr" for="notes">Notes</label>
@@ -1492,9 +1495,9 @@ async function bookLive(){
  ui.booking=true;d.err='';render();
  const q=quote(d),batch='b'+Date.now(),pay=CARD_ON?d.pay:'onsite',bodies=q.lines.map(l=>reqBody(d,l,batch,pay)),made=[];
  try{
-  const qs=await Promise.all(bodies.map(b=>api('/quote',{method:'POST',body:{service_slug:b.service_slug,level:b.level,when_mode:b.when_mode,options:b.options,use_pass:b.use_pass}})));
+  const qs=await Promise.all(bodies.map(b=>api('/quote',{method:'POST',body:{service_slug:b.service_slug,level:b.level,when_mode:b.when_mode,requested_at:b.requested_at,options:b.options,use_pass:b.use_pass}})));
   const srv=qs.reduce((a,x)=>a+x.quote.total,0),applied=qs.some(x=>x.pass_applied);
-  if(!applied&&srv>q.total+0.5&&d.okTotal!==srv){d.okTotal=srv;d.err='The price is now '+money(srv)+' because the forecast changed. Review it and tap Book again.';ui.booking=false;render();return}
+  if(!applied&&srv>q.total+0.5&&d.okTotal!==srv){d.okTotal=srv;d.err='The price is now '+money(srv)+' (the forecast or the date changed it). Review it and tap Book again.';ui.booking=false;render();return}
   for(const b of bodies)made.push(await api('/requests',{method:'POST',body:b}));
   made.map(mapJob).filter(Boolean).forEach(j=>{j.rating=0;S.jobs.push(j)});
   save();ui.order=batch;ui.screen='track';ui.draft=newDraft();ui.aiText='';ui.aiMsg='';ui.booking=false;render();window.scrollTo(0,0);
